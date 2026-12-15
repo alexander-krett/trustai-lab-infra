@@ -1,0 +1,15 @@
+# Managed by Ansible (gerych-lab-infra)
+# Keep caches private inside each student's 0700 home directory.
+export UV_CACHE_DIR="${HOME}/.cache/uv"
+export HF_HOME="${HOME}/.cache/huggingface"
+
+# Soft guardrail against accidental GPU training on bare SSH/VS Code shells.
+# Slurm sets SLURM_JOB_ID and CUDA_VISIBLE_DEVICES inside `srun`/`sbatch` jobs.
+if [ -z "${SLURM_JOB_ID:-}" ] && [ "${USER:-}" != "root" ]; then
+    export CUDA_VISIBLE_DEVICES=""
+    case "$-" in
+        *i*)
+            echo "[{{ lab_name }} Spark] Login shell (GPU hidden). Use 'spark-interactive' or 'sbatch' to run on the GPU, and 'spark-status' to check availability."
+            ;;
+    esac
+fi

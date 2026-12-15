@@ -1,0 +1,126 @@
+---
+- name: Install base system packages and admin utilities
+  ansible.builtin.apt:
+    name:
+      - curl
+      - git
+      - htop
+      - btop
+      - tmux
+      - acl
+      - quota
+      - python3-venv
+      - fail2ban
+      - ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check if uv is already installed globally
+  ansible.builtin.stat:
+    path: /usr/local/bin/uv
+  register: base_uv_bin
+
+- name: Install uv system-wide to /usr/local/bin
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+  args:
+    executable: /bin/bash
+  when: not base_uv_bin.stat.exists
+  changed_when: true
+
+- name: Ensure /usr/local/bin/uv has world-execute permissions
+  ansible.builtin.file:
+    path: /usr/local/bin/uv
+    mode: "0755"
+
+- name: Create systemd user-.slice drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/user-.slice.d
+    state: directory
+    mode: "0755"
+
+- name: Configure resource limits for SSH/VS Code user login slices
+  ansible.builtin.template:
+    src: user-slice-limits.conf.j2
+    dest: /etc/systemd/system/user-.slice.d/50-lab-limits.conf
+    mode: "0644"
+  notify: Reload systemd daemon
+
+- name: Install lab shell profile (private caches + non-Slurm GPU reminder)
+  ansible.builtin.template:
+    src: profile-gerych-lab.sh.j2
+    dest: /etc/profile.d/99-gerych-lab.sh
+    mode: "0644"
+
+- name: Inspect admin authorized_keys before hardening SSH
+  ansible.builtin.stat:
+    path: "{{ '/root/.ssh/authorized_keys' if ansible_user == 'root' else '/home/' + ansible_user + '/.ssh/authorized_keys' }}"
+  register: base_admin_auth_keys
+  when: harden_ssh | bool
+
+- name: Ensure admin SSH key exists before disabling password authentication
+  ansible.builtin.assert:
+    that:
+      - base_admin_auth_keys.stat.exists
+      - base_admin_auth_keys.stat.size > 0
+    fail_msg: >-
+      Refusing to disable SSH PasswordAuthentication because {{ ansible_user }} has no authorized_keys file.
+      Add your SSH key first or set harden_ssh: false.
+  when: harden_ssh | bool
+
+- name: Configure SSH key-only authentication and validate sshd config
+  ansible.builtin.template:
+    src: sshd-lab-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/99-lab-hardening.conf
+    mode: "0644"
+    validate: "sshd -t -f %s"
+  when: harden_ssh | bool
+  notify: Reload ssh
+
+- name: Ensure fail2ban is enabled and running
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started
+
+- name: Validate allowed_cidrs is populated when manage_firewall is true
+  ansible.builtin.assert:
+    that:
+      - allowed_cidrs | length > 0
+    fail_msg: "manage_firewall is true but allowed_cidrs is empty. Add verified WPI CIDRs before enabling UFW."
+  when: manage_firewall | bool
+
+- name: Allow SSH from verified CIDRs in UFW
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ allowed_cidrs }}"
+  when: manage_firewall | bool
+
+- name: Allow status web port from verified CIDRs in UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ status_web_port | string }}"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ allowed_cidrs }}"
+  when: manage_firewall | bool
+
+- name: Enable UFW with default deny incoming
+  community.general.ufw:
+    state: enabled
+    policy: deny
+    direction: incoming
+  when: manage_firewall | bool
+
+- name: Optionally disable single-user DGX Dashboard Jupyter service if requested
+  ansible.builtin.systemd:
+    name: dgx-dashboard-service
+    enabled: false
+    state: stopped
+  failed_when: false
+  when: disable_dgx_dashboard_services | bool

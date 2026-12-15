@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.retry
+.pytest_cache/
+.DS_Store
+inventory/group_vars/all/vault.yml

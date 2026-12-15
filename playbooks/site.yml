@@ -1,0 +1,95 @@
+---
+- name: Provision Gerych Lab DGX Spark
+  hosts: dgx_spark
+  become: true
+
+  pre_tasks:
+    - name: Gather OS, hardware, and filesystem facts for preflight checks
+      ansible.builtin.setup:
+        gather_subset:
+          - "!all"
+          - hardware
+          - network
+          - mounts
+          - min
+
+    - name: Verify target architecture is ARM64 (aarch64) and OS is Ubuntu
+      ansible.builtin.assert:
+        that:
+          - ansible_architecture == "aarch64"
+          - ansible_distribution == "Ubuntu"
+        fail_msg: >-
+          Expected Ubuntu on aarch64 (DGX Spark), got {{ ansible_distribution }} on {{ ansible_architecture }}.
+
+    - name: Verify host memory exceeds reserved Slurm overhead
+      ansible.builtin.assert:
+        that:
+          - (ansible_memtotal_mb | int) > (slurm_reserved_memory_mb | int)
+        fail_msg: >-
+          Total RAM ({{ ansible_memtotal_mb }} MB) must exceed slurm_reserved_memory_mb ({{ slurm_reserved_memory_mb }} MB).
+
+    - name: Inspect cgroup v2 availability
+      ansible.builtin.command: stat -fc %T /sys/fs/cgroup
+      register: preflight_cgroup_fs
+      changed_when: false
+
+    - name: Verify cgroup v2 is active
+      ansible.builtin.assert:
+        that:
+          - preflight_cgroup_fs.stdout.strip() == "cgroup2fs"
+        fail_msg: "Expected cgroup2fs on /sys/fs/cgroup, found {{ preflight_cgroup_fs.stdout }}."
+
+    - name: Inspect GPU visibility via nvidia-smi
+      ansible.builtin.command: nvidia-smi -L
+      register: preflight_gpu
+      changed_when: false
+      failed_when: false
+
+    - name: Inspect Slurm package candidate / installed version
+      ansible.builtin.command: apt-cache policy slurm-wlm
+      register: preflight_slurm_pkg
+      changed_when: false
+
+    - name: Inspect filesystem backing /home
+      ansible.builtin.command: findmnt -n -o FSTYPE,OPTIONS,TARGET -T /home
+      register: preflight_home_fs
+      changed_when: false
+
+    - name: Inspect running NVIDIA and DGX services
+      ansible.builtin.service_facts:
+
+    - name: Collect matching NVIDIA and DGX systemd units
+      ansible.builtin.set_fact:
+        preflight_nvidia_services: >-
+          {{
+            ansible_facts.services
+            | dict2items
+            | selectattr('key', 'match', '^(nvidia|dgx)')
+            | map(attribute='key')
+            | list
+          }}
+
+    - name: Display DGX Spark preflight summary
+      ansible.builtin.debug:
+        msg:
+          - "OS: {{ ansible_distribution }} {{ ansible_distribution_version }} ({{ ansible_kernel }})"
+          - >-
+            CPUs: {{ ansible_processor_vcpus }}, Total RAM: {{ ansible_memtotal_mb }} MB
+            (Slurm allocatable: {{ (ansible_memtotal_mb | int) - (slurm_reserved_memory_mb | int) }} MB)
+          - "GPUs: {{ preflight_gpu.stdout_lines | default(['nvidia-smi unavailable']) }}"
+          - "/home mount: {{ preflight_home_fs.stdout }}"
+          - "NVIDIA/DGX units: {{ preflight_nvidia_services | default([]) }}"
+
+    - name: Verify GPU is detected before configuring Slurm NVML GRES
+      ansible.builtin.assert:
+        that:
+          - preflight_gpu.rc == 0
+          - "'GPU 0' in preflight_gpu.stdout"
+        fail_msg: "nvidia-smi -L did not detect GPU 0. Verify NVIDIA driver state before continuing."
+
+  roles:
+    - base
+    - slurm
+    - users
+    - storage_quotas
+    - status_web

@@ -1,0 +1,7 @@
+# Managed by Ansible (gerych-lab-infra)
+# Caps interactive SSH/VS Code login sessions so accidental scripts cannot OOM active Slurm jobs.
+# Note: Slurm jobs run under system.slice (slurmd/slurmstepd) and receive full node resources.
+[Slice]
+MemoryHigh={{ login_slice_memory_high }}
+MemoryMax={{ login_slice_memory_max }}
+CPUQuota={{ login_slice_cpu_quota }}

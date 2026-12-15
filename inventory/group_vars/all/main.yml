@@ -1,0 +1,51 @@
+---
+# Core lab & cluster settings
+lab_name: "Gerych Lab"
+slurm_cluster_name: "gerych-spark"
+slurm_account_name: "gerych"
+lab_student_group: "lab-students"
+
+# Slurm scheduling & resource limits
+# Reserve 16 GB for OS, slurmdbd, MariaDB, status web, and student SSH/VS Code slices.
+# Leaves ~112 GB nominal memory for exclusive research workloads.
+slurm_reserved_memory_mb: 16384
+slurm_default_time: "06:00:00"
+slurm_max_time: "24:00:00"
+slurm_interactive_default_time: "02:00:00"
+slurm_interactive_max_time: "04:00:00"
+
+# Interactive SSH login slice limits (per user, keeps VS Code/uv responsive without OOMing jobs)
+login_slice_memory_high: "3G"
+login_slice_memory_max: "4G"
+login_slice_cpu_quota: "200%"
+
+# Storage & quotas (on the filesystem backing /home)
+user_quota_soft_gb: 270
+user_quota_hard_gb: 300
+disk_warning_percent: 85
+create_shared_dir: false
+shared_dir_path: "/srv/gerych/shared"
+
+# Read-only web status dashboard
+status_web_port: 8080
+# Use "0.0.0.0" when restricted by UFW/campus network, or "127.0.0.1" for SSH-tunnel-only access
+status_web_bind_host: "0.0.0.0"
+status_web_cache_seconds: 15
+
+# Network & SSH hardening
+# IMPORTANT: Keep manage_firewall: false until you confirm exact WPI campus & VPN CIDRs with IT,
+# and always test a second SSH connection before closing your active session.
+manage_firewall: false
+allowed_cidrs: []
+# Example once verified with WPI IT:
+# allowed_cidrs:
+#   - "130.215.0.0/16"
+
+# SSH key-only hardening (playbook verifies admin authorized_keys exists before applying)
+harden_ssh: true
+
+# Optional: set to true only after inspecting running NVIDIA services in preflight output
+disable_dgx_dashboard_services: false
+
+# Slurm accounting DB password (auto-generated on the host if left empty and persisted in /etc/slurm/.slurmdbd_pw)
+slurm_db_password: ""

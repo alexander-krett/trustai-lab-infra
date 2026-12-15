@@ -1,0 +1,23 @@
+[project]
+name = "spark-pytorch-example"
+version = "0.1.0"
+description = "Starter PyTorch CUDA environment for the Gerych Lab DGX Spark (aarch64)"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch>=2.7.0",
+]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+# If a downstream library requires CUDA 12.8 wheels instead of 13.0, change URL to:
+# url = "https://download.pytorch.org/whl/cu128"

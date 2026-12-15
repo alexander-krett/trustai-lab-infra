@@ -1,0 +1,24 @@
+# Managed by Ansible (gerych-lab-infra)
+[Unit]
+Description=Gerych Lab DGX Spark Read-Only Status Dashboard
+After=network.target slurmctld.service
+
+[Service]
+Type=simple
+User=sparkstatus
+Group=sparkstatus
+Environment=LAB_NAME={{ lab_name }}
+Environment=STATUS_WEB_HOST={{ status_web_bind_host }}
+Environment=STATUS_WEB_PORT={{ status_web_port }}
+Environment=STATUS_CACHE_SECONDS={{ status_web_cache_seconds }}
+Environment=USER_QUOTA_HARD_GB={{ user_quota_hard_gb }}
+Environment=DISK_WARNING_PERCENT={{ disk_warning_percent }}
+Environment=LAB_STUDENT_GROUP={{ lab_student_group }}
+ExecStart=/usr/bin/python3 /opt/spark-status/spark_status_web.py
+Restart=always
+RestartSec=5
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[project]
+name = "gerych-lab-infra"
+version = "0.1.0"
+description = "Infrastructure as code for the Gerych Lab NVIDIA DGX Spark at WPI"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml>=6.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "scripts", "roles/status_web/files"]

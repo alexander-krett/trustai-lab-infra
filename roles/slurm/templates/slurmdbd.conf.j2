@@ -1,0 +1,15 @@
+# Managed by Ansible (gerych-lab-infra)
+AuthType=auth/munge
+DbdHost=127.0.0.1
+DbdPort=6819
+SlurmUser=slurm
+LogFile=/var/log/slurm/slurmdbd.log
+PidFile=/run/slurmdbd.pid
+StorageType=accounting_storage/mysql
+StorageHost=127.0.0.1
+StoragePort=3306
+StorageUser=slurm
+StoragePass={{ slurm_effective_db_password }}
+StorageLoc=slurm_acct_db
+PurgeEventAfter=12months
+PurgeJobAfter=12months

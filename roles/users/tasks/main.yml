@@ -1,0 +1,138 @@
+---
+- name: Ensure lab student group exists
+  ansible.builtin.group:
+    name: "{{ lab_student_group }}"
+    state: present
+
+- name: Check existing passwd entries for user collision safety
+  ansible.builtin.getent:
+    database: passwd
+  register: users_host_passwd
+
+- name: Check existing members of lab student group
+  ansible.builtin.getent:
+    database: group
+    key: "{{ lab_student_group }}"
+  register: users_host_lab_group
+
+- name: Build list of existing lab group members
+  ansible.builtin.set_fact:
+    users_existing_lab_members: "{{ (ansible_facts.getent_group[lab_student_group][2] | default('')).split(',') | reject('equalto', '') | list }}"
+
+- name: Reject username collisions with unmanaged Linux accounts
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item.username not in ansible_facts.getent_passwd) or
+        (
+          (ansible_facts.getent_passwd[item.username][1] | int) >= 1000 and
+          (
+            (item.username in users_existing_lab_members) or
+            ((ansible_facts.getent_passwd[item.username][2] | int) == (ansible_facts.getent_group[lab_student_group][1] | int))
+          )
+        )
+    fail_msg: >-
+      Username '{{ item.username }}' already exists on the host as an unmanaged account (not in {{ lab_student_group }}).
+      Refusing to overwrite or modify it.
+  loop: "{{ lab_users }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Create or update active lab student accounts
+  ansible.builtin.user:
+    name: "{{ item.username }}"
+    comment: "{{ item.full_name | default(item.username) }}"
+    group: "{{ lab_student_group }}"
+    groups: ""
+    append: false
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+    expires: -1
+    state: present
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Enforce strict 0700 privacy permissions on student home directories
+  ansible.builtin.file:
+    path: "/home/{{ item.username }}"
+    state: directory
+    owner: "{{ item.username }}"
+    group: "{{ lab_student_group }}"
+    mode: "0700"
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Ensure private cache directories exist inside student home directories
+  ansible.builtin.file:
+    path: "/home/{{ item.0.username }}/{{ item.1 }}"
+    state: directory
+    owner: "{{ item.0.username }}"
+    group: "{{ lab_student_group }}"
+    mode: "0700"
+  loop: "{{ (lab_users | selectattr('state', 'equalto', 'present') | list) | product(['.cache', '.cache/huggingface', '.cache/uv']) | list }}"
+  loop_control:
+    label: "{{ item.0.username }}/{{ item.1 }}"
+
+- name: Install authorized SSH keys exclusively for active students
+  ansible.posix.authorized_key:
+    user: "{{ item.username }}"
+    key: "{{ item.ssh_keys | join('\n') }}"
+    exclusive: true
+    state: present
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Register active students in Slurm accounting
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if ! sacctmgr -n -p list user where name={{ item.username }} account={{ slurm_account_name }} | grep -q "^{{ item.username }}|"; then
+      sacctmgr -i add user {{ item.username }} account={{ slurm_account_name }} DefaultAccount={{ slurm_account_name }}
+    fi
+    sacctmgr -i modify user where name={{ item.username }} account={{ slurm_account_name }} set Fairshare=1 QOS=normal,interactive DefaultQOS=normal
+  args:
+    executable: /bin/bash
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+  changed_when: false
+
+- name: Lock deactivated student accounts while preserving home directories
+  ansible.builtin.user:
+    name: "{{ item.username }}"
+    password_lock: true
+    expires: 1
+    state: present
+  when: item.username in ansible_facts.getent_passwd
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'absent') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Clear SSH authorized_keys for deactivated students
+  ansible.builtin.copy:
+    content: ""
+    dest: "/home/{{ item.username }}/.ssh/authorized_keys"
+    owner: "{{ item.username }}"
+    group: "{{ lab_student_group }}"
+    mode: "0600"
+  when: item.username in ansible_facts.getent_passwd
+  failed_when: false
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'absent') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Remove Slurm association for deactivated students
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if sacctmgr -n -p list user where name={{ item.username }} account={{ slurm_account_name }} | grep -q "^{{ item.username }}|"; then
+      sacctmgr -i delete user where name={{ item.username }} account={{ slurm_account_name }}
+    fi
+  args:
+    executable: /bin/bash
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'absent') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+  changed_when: false

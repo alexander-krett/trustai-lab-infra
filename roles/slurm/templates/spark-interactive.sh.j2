@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Managed by Ansible (gerych-lab-infra)
+set -euo pipefail
+
+TIME="{{ slurm_interactive_default_time }}"
+
+usage() {
+  echo "Usage: spark-interactive [--time HH:MM:SS]"
+  echo "Requests an exclusive interactive GPU shell (default {{ slurm_interactive_default_time }}, max {{ slurm_interactive_max_time }})."
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --time|-t)
+      TIME="${2:-}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+echo "Requesting interactive GPU session on {{ slurm_cluster_name }} (time=${TIME})..."
+exec srun \
+  --qos=interactive \
+  --gres=gpu:1 \
+  --cpus-per-task={{ ansible_processor_vcpus }} \
+  --mem={{ slurm_allocatable_memory_mb }}M \
+  --time="${TIME}" \
+  --job-name="interactive" \
+  --pty bash -l

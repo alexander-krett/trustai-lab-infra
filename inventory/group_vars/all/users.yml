@@ -1,0 +1,4 @@
+---
+# Managed by scripts/sync_users.py (run `make sync-users`).
+# Do not store raw passwords here; SSH public keys only.
+lab_users: []

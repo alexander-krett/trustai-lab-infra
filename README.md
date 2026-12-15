@@ -1,0 +1,29 @@
+# gerych-lab-infra
+
+Infrastructure-as-Code for the **Gerych Lab NVIDIA DGX Spark** at WPI.
+
+Designed so a new graduate student inheriting this machine can understand, operate, and maintain it in an afternoon.
+
+## Architecture at a Glance
+
+- **Scheduler:** Single-node exclusive **Slurm** (`OverSubscribe=EXCLUSIVE`) with MariaDB + `slurmdbd` accounting, multifactor fair-share, `normal` (6h default / 24h max) and `interactive` (2h default / 4h max) QOS, and `cgroup/v2` + NVML GPU tracking.
+- **Privacy & Storage:** Private `0700` home directories, `300 GB` hard (`270 GB` soft) per-user disk quotas, per-user `uv` Python environments, and no `sudo` or `docker` group access for students.
+- **User Onboarding:** Manual-only sync (`make sync-users`) from a lab Google Sheet (`username`, `full_name`, `ssh_public_key`, `approved`) into Ansible `users.yml`.
+- **Visibility:** Lightweight read-only web dashboard (`:8080`) and `spark-status` CLI showing GPU state, current user, queue order, 128 GB unified memory usage, unscheduled GPU processes, and per-user/total disk usage.
+
+## Quick Start (Administrator)
+
+```bash
+cp .env.example .env
+# Edit .env with your Google Sheet CSV/edit URL and edit inventory/hosts.yml
+
+uv sync
+ansible-galaxy collection install -r requirements.yml
+
+make sync-users   # Pulls approved users from Google Sheet -> inventory/group_vars/all/users.yml
+make check        # Dry-run Ansible against the DGX Spark
+make apply        # Apply configuration to the DGX Spark
+make test         # Run local unit tests & Ansible syntax checks
+```
+
+See [docs/admin-setup.md](docs/admin-setup.md) for initial setup and [docs/student-guide.md](docs/student-guide.md) for student onboarding.

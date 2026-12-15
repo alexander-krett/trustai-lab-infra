@@ -1,0 +1,240 @@
+---
+- name: Install Munge, MariaDB, and Slurm packages
+  ansible.builtin.apt:
+    name:
+      - munge
+      - libmunge2
+      - mariadb-server
+      - python3-pymysql
+      - slurm-wlm
+      - slurmctld
+      - slurmd
+      - slurmdbd
+      - slurm-wlm-basic-plugins
+    state: present
+
+- name: Ensure MariaDB is enabled and running
+  ansible.builtin.systemd:
+    name: mariadb
+    enabled: true
+    state: started
+
+- name: Check if Munge key exists
+  ansible.builtin.stat:
+    path: /etc/munge/munge.key
+  register: slurm_munge_key_stat
+
+- name: Create Munge key if missing
+  ansible.builtin.command: /usr/sbin/create-munge-key -f
+  when: not slurm_munge_key_stat.stat.exists
+  changed_when: true
+  notify: Restart munge
+
+- name: Ensure Munge key permissions
+  ansible.builtin.file:
+    path: /etc/munge/munge.key
+    owner: munge
+    group: munge
+    mode: "0400"
+
+- name: Ensure Munge is enabled and running
+  ansible.builtin.systemd:
+    name: munge
+    enabled: true
+    state: started
+
+- name: Ensure /etc/slurm and log/spool directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "/etc/slurm", owner: "root", group: "root", mode: "0755" }
+    - { path: "/var/log/slurm", owner: "slurm", group: "slurm", mode: "0755" }
+    - { path: "/var/spool/slurmctld", owner: "slurm", group: "slurm", mode: "0755" }
+    - { path: "/var/spool/slurmd", owner: "root", group: "root", mode: "0755" }
+
+- name: Check for persisted Slurm DB password file
+  ansible.builtin.stat:
+    path: /etc/slurm/.slurmdbd_pw
+  register: slurm_dbd_pw_stat
+
+- name: Generate and persist Slurm DB password if not provided
+  ansible.builtin.copy:
+    content: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
+    dest: /etc/slurm/.slurmdbd_pw
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - (slurm_db_password | length) == 0
+    - not slurm_dbd_pw_stat.stat.exists
+
+- name: Read persisted Slurm DB password
+  ansible.builtin.slurp:
+    src: /etc/slurm/.slurmdbd_pw
+  register: slurm_dbd_pw_file
+  when: (slurm_db_password | length) == 0
+
+- name: Set effective Slurm DB password fact
+  ansible.builtin.set_fact:
+    slurm_effective_db_password: >-
+      {{ slurm_db_password if (slurm_db_password | length) > 0 else (slurm_dbd_pw_file.content | b64decode | trim) }}
+  no_log: true
+
+- name: Create Slurm accounting database in MariaDB
+  ansible.mysql.mysql_db:
+    name: slurm_acct_db
+    state: present
+    login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Create Slurm MariaDB accounting user
+  ansible.mysql.mysql_user:
+    name: slurm
+    host: "{{ item }}"
+    password: "{{ slurm_effective_db_password }}"
+    priv: "slurm_acct_db.*:ALL"
+    state: present
+    login_unix_socket: /run/mysqld/mysqld.sock
+  loop:
+    - localhost
+    - 127.0.0.1
+  no_log: true
+
+- name: Compute Slurm allocatable memory fact
+  ansible.builtin.set_fact:
+    slurm_allocatable_memory_mb: "{{ (ansible_memtotal_mb | int) - (slurm_reserved_memory_mb | int) }}"
+
+- name: Configure slurmdbd.conf
+  ansible.builtin.template:
+    src: slurmdbd.conf.j2
+    dest: /etc/slurm/slurmdbd.conf
+    owner: slurm
+    group: slurm
+    mode: "0600"
+  no_log: true
+  notify: Restart slurmdbd
+
+- name: Configure cgroup.conf
+  ansible.builtin.template:
+    src: cgroup.conf.j2
+    dest: /etc/slurm/cgroup.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Restart slurmctld
+    - Restart slurmd
+
+- name: Configure gres.conf with NVML auto-detection
+  ansible.builtin.template:
+    src: gres.conf.j2
+    dest: /etc/slurm/gres.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Restart slurmctld
+    - Restart slurmd
+
+- name: Configure slurm.conf
+  ansible.builtin.template:
+    src: slurm.conf.j2
+    dest: /etc/slurm/slurm.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Restart slurmctld
+    - Restart slurmd
+
+- name: Enable and start slurmdbd
+  ansible.builtin.systemd:
+    name: slurmdbd
+    enabled: true
+    state: started
+
+- name: Flush handlers before sacctmgr cluster registration
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for slurmdbd port 6819 to listen
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 6819
+    timeout: 30
+
+- name: Register Slurm cluster in accounting DB if missing
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if ! sacctmgr -n -p list cluster where name={{ slurm_cluster_name }} | grep -q "^{{ slurm_cluster_name }}|"; then
+      sacctmgr -i add cluster {{ slurm_cluster_name }}
+    fi
+  args:
+    executable: /bin/bash
+  register: slurm_sacctmgr_cluster
+  changed_when: "'Adding Cluster' in slurm_sacctmgr_cluster.stdout"
+
+- name: Configure normal QOS in Slurm accounting
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if ! sacctmgr -n -p list qos where name=normal | grep -q "^normal|"; then
+      sacctmgr -i add qos normal
+    fi
+    sacctmgr -i modify qos normal set MaxWall={{ slurm_max_time }} Priority=100 UsageFactor=1.0
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Configure interactive QOS in Slurm accounting
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if ! sacctmgr -n -p list qos where name=interactive | grep -q "^interactive|"; then
+      sacctmgr -i add qos interactive
+    fi
+    sacctmgr -i modify qos interactive set MaxWall={{ slurm_interactive_max_time }} Priority=250 MaxJobsPU=1 MaxSubmitJobsPU=1 UsageFactor=1.0
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Register lab account in Slurm accounting
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if ! sacctmgr -n -p list account where name={{ slurm_account_name }} | grep -q "^{{ slurm_account_name }}|"; then
+      sacctmgr -i add account {{ slurm_account_name }} Description="{{ lab_name }}" Organization="WPI"
+    fi
+    sacctmgr -i modify account {{ slurm_account_name }} set QOS=normal,interactive DefaultQOS=normal Fairshare=1
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Enable and start slurmctld and slurmd
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - slurmctld
+    - slurmd
+
+- name: Ensure node is resumed in Slurm
+  ansible.builtin.command: scontrol update nodename={{ ansible_hostname }} state=RESUME
+  changed_when: false
+  failed_when: false
+
+- name: Install spark-interactive helper CLI
+  ansible.builtin.template:
+    src: spark-interactive.sh.j2
+    dest: /usr/local/bin/spark-interactive
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install spark-status helper CLI
+  ansible.builtin.template:
+    src: spark-status.py.j2
+    dest: /usr/local/bin/spark-status
+    owner: root
+    group: root
+    mode: "0755"

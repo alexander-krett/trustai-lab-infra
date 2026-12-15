@@ -1,0 +1,118 @@
+---
+- name: Inspect filesystem backing /home
+  ansible.builtin.command: findmnt -n -o FSTYPE,OPTIONS,TARGET -T /home
+  register: storage_quotas_home_findmnt
+  changed_when: false
+
+- name: Parse /home filesystem facts
+  ansible.builtin.set_fact:
+    storage_quotas_home_fstype: "{{ storage_quotas_home_findmnt.stdout.split()[0] }}"
+    storage_quotas_home_mount_opts: "{{ storage_quotas_home_findmnt.stdout.split()[1].split(',') }}"
+    storage_quotas_home_mount_target: "{{ storage_quotas_home_findmnt.stdout.split()[2] }}"
+
+- name: Check whether user quotas are currently active on /home mount
+  ansible.builtin.set_fact:
+    storage_quotas_home_active: >-
+      {{
+        (storage_quotas_home_fstype == 'ext4' and 'usrquota' in storage_quotas_home_mount_opts) or
+        (storage_quotas_home_fstype == 'xfs' and ('uquota' in storage_quotas_home_mount_opts or 'usrquota' in storage_quotas_home_mount_opts))
+      }}
+
+- name: Read fstab entry for /home mount target when quota option is not yet active
+  ansible.builtin.command: "findmnt --fstab -n -o SOURCE,TARGET,FSTYPE,OPTIONS {{ storage_quotas_home_mount_target }}"
+  register: storage_quotas_home_fstab_entry
+  changed_when: false
+  failed_when: false
+  when: not storage_quotas_home_active
+
+- name: Ensure usrquota option is persisted in /etc/fstab for ext4 /home mount (without forcing active root remount)
+  ansible.posix.mount:
+    path: "{{ storage_quotas_home_mount_target }}"
+    src: "{{ storage_quotas_home_fstab_entry.stdout.split()[0] }}"
+    fstype: "{{ storage_quotas_home_fstype }}"
+    opts: "{{ (storage_quotas_home_fstab_entry.stdout.split()[3].split(',') + ['usrquota']) | unique | join(',') }}"
+    state: present
+  when:
+    - not storage_quotas_home_active
+    - storage_quotas_home_fstype == 'ext4'
+    - storage_quotas_home_fstab_entry.rc == 0
+
+- name: Ensure uquota option is persisted in /etc/fstab for xfs /home mount
+  ansible.posix.mount:
+    path: "{{ storage_quotas_home_mount_target }}"
+    src: "{{ storage_quotas_home_fstab_entry.stdout.split()[0] }}"
+    fstype: "{{ storage_quotas_home_fstype }}"
+    opts: "{{ (storage_quotas_home_fstab_entry.stdout.split()[3].split(',') + ['uquota']) | unique | join(',') }}"
+    state: present
+  when:
+    - not storage_quotas_home_active
+    - storage_quotas_home_fstype == 'xfs'
+    - storage_quotas_home_fstab_entry.rc == 0
+
+- name: Notify admin if a reboot is needed to initialize root filesystem quotas
+  ansible.builtin.debug:
+    msg: >-
+      User quota option was added to /etc/fstab for {{ storage_quotas_home_mount_target }} ({{ storage_quotas_home_fstype }}).
+      Reboot the DGX Spark once (then re-run `make apply`) so systemd initializes quotas cleanly without forcing quotacheck on an active root filesystem.
+  when: not storage_quotas_home_active
+
+- name: Check if ext4 aquota.user file exists
+  ansible.builtin.stat:
+    path: "{{ (storage_quotas_home_mount_target == '/') | ternary('/aquota.user', storage_quotas_home_mount_target + '/aquota.user') }}"
+  register: storage_quotas_aquota_file
+  when:
+    - storage_quotas_home_active
+    - storage_quotas_home_fstype == 'ext4'
+
+- name: Initialize aquota.user if usrquota is mounted and file is missing
+  ansible.builtin.command: "quotacheck -cum {{ storage_quotas_home_mount_target }}"
+  when:
+    - storage_quotas_home_active
+    - storage_quotas_home_fstype == 'ext4'
+    - not storage_quotas_aquota_file.stat.exists
+  changed_when: true
+
+- name: Ensure ext4 user quotas are enabled
+  ansible.builtin.command: "quotaon -u {{ storage_quotas_home_mount_target }}"
+  register: storage_quotas_quotaon_res
+  when:
+    - storage_quotas_home_active
+    - storage_quotas_home_fstype == 'ext4'
+  changed_when: false
+  failed_when:
+    - storage_quotas_quotaon_res.rc != 0
+    - "'Device or resource busy' not in storage_quotas_quotaon_res.stderr"
+
+- name: Apply 270G soft / 300G hard ext4 quotas to active students
+  ansible.builtin.command: >-
+    setquota -u {{ item.username }}
+    {{ (user_quota_soft_gb | int) * 1024 * 1024 }}
+    {{ (user_quota_hard_gb | int) * 1024 * 1024 }}
+    0 0 {{ storage_quotas_home_mount_target }}
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+  when:
+    - storage_quotas_home_active
+    - storage_quotas_home_fstype == 'ext4'
+  changed_when: false
+
+- name: Apply 270G soft / 300G hard xfs quotas to active students
+  ansible.builtin.command: >-
+    xfs_quota -x -c "limit bsoft={{ user_quota_soft_gb }}g bhard={{ user_quota_hard_gb }}g {{ item.username }}" {{ storage_quotas_home_mount_target }}
+  loop: "{{ lab_users | selectattr('state', 'equalto', 'present') | list }}"
+  loop_control:
+    label: "{{ item.username }}"
+  when:
+    - storage_quotas_home_active
+    - storage_quotas_home_fstype == 'xfs'
+  changed_when: false
+
+- name: Optionally create shared lab directory
+  ansible.builtin.file:
+    path: "{{ shared_dir_path }}"
+    state: directory
+    owner: root
+    group: "{{ lab_student_group }}"
+    mode: "2770"
+  when: create_shared_dir | bool
