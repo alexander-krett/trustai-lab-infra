@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Sync lab user definitions from a Google Sheet CSV export into Ansible users.yml.
 
+Expected columns (case-insensitive):
+    name, wpi_email, ssh_key (or ssh_public_key), approved, admin
+
 Usage:
     python scripts/sync_users.py --sheet-url "$GSHEET_URL"
     python scripts/sync_users.py --sheet-url "$GSHEET_URL" --dry-run
@@ -61,8 +64,8 @@ RESERVED_USERNAMES = {
     "lightdm",
 }
 RESERVED_PREFIXES = ("systemd-", "nvidia", "dgx", "_")
-TRUTHY_VALUES = {"true", "yes", "1", "y"}
-FALSY_VALUES = {"false", "no", "0", "n", ""}
+TRUTHY_VALUES = {"true", "yes", "1", "y", "approved", "admin"}
+FALSY_VALUES = {"false", "no", "0", "n", "", "not approved", "not admin"}
 
 DEFAULT_OUTPUT_PATH = Path("inventory/group_vars/all/users.yml")
 
@@ -138,6 +141,18 @@ def validate_username(username: str) -> str:
     return clean
 
 
+def parse_wpi_email(raw_email: str) -> tuple[str, str]:
+    """Validate a @wpi.edu email and derive its Linux username."""
+    email = raw_email.strip().lower()
+    if "@" not in email:
+        raise SyncError(f"Invalid WPI email {raw_email!r}: missing '@'.")
+    local_part, domain = email.split("@", 1)
+    if domain != "wpi.edu":
+        raise SyncError(f"Email {raw_email!r} must end with '@wpi.edu'.")
+    username = validate_username(local_part)
+    return email, username
+
+
 def validate_ssh_key(raw_key: str) -> str:
     """Validate an SSH public key in format and via `ssh-keygen -lf`."""
     key = raw_key.strip()
@@ -154,7 +169,6 @@ def validate_ssh_key(raw_key: str) -> str:
             f"Unsupported SSH key type {key_type!r}. Allowed: {', '.join(sorted(ALLOWED_KEY_TYPES))}"
         )
 
-    # Validate key cryptographically using ssh-keygen -lf
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tmp:
         tmp.write(key + "\n")
         tmp.flush()
@@ -169,7 +183,6 @@ def validate_ssh_key(raw_key: str) -> str:
         err = proc.stderr.strip() or proc.stdout.strip() or "unknown ssh-keygen error"
         raise SyncError(f"ssh-keygen rejected SSH key: {err}")
 
-    # Require >= 2048 bits for RSA keys
     if key_type == "ssh-rsa":
         try:
             bits = int(proc.stdout.strip().split()[0])
@@ -181,6 +194,24 @@ def validate_ssh_key(raw_key: str) -> str:
     return key
 
 
+def parse_bool_flag(raw_value: str, field_name: str, row_num: int, username: str) -> bool:
+    val = raw_value.strip().lower()
+    if val in TRUTHY_VALUES:
+        return True
+    if val in FALSY_VALUES:
+        return False
+    raise SyncError(
+        f"Row {row_num} ({username}): invalid {field_name} value {raw_value!r}; expected TRUE or FALSE."
+    )
+
+
+def _pick_col(header_map: dict[str, str], candidates: tuple[str, ...]) -> str | None:
+    for c in candidates:
+        if c in header_map:
+            return header_map[c]
+    return None
+
+
 def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
     """Parse and validate CSV rows from the lab sign-up sheet."""
     reader = csv.DictReader(io.StringIO(csv_text))
@@ -188,11 +219,27 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
         raise SyncError("CSV export has no header row.")
 
     header_map = {h.strip().lower(): h for h in reader.fieldnames if h is not None}
-    required_cols = {"username", "ssh_public_key", "approved"}
-    missing_cols = required_cols - set(header_map)
-    if missing_cols:
+
+    name_col = _pick_col(header_map, ("name", "full_name", "full name"))
+    email_col = _pick_col(header_map, ("wpi_email", "wpi email", "email"))
+    key_col = _pick_col(header_map, ("ssh_key", "ssh key", "ssh_public_key", "ssh public key"))
+    approved_col = _pick_col(header_map, ("approved", "approved/not approved", "approved (true/false)"))
+    admin_col = _pick_col(header_map, ("admin", "admin/not admin", "admin (true/false)"))
+
+    missing: list[str] = []
+    if not name_col:
+        missing.append("name")
+    if not email_col:
+        missing.append("wpi_email")
+    if not key_col:
+        missing.append("ssh_key")
+    if not approved_col:
+        missing.append("approved")
+    if not admin_col:
+        missing.append("admin")
+    if missing:
         raise SyncError(
-            f"CSV missing required column(s): {', '.join(sorted(missing_cols))}. "
+            f"CSV missing required column(s): {', '.join(missing)}. "
             f"Found: {', '.join(sorted(header_map))}"
         )
 
@@ -200,32 +247,29 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
     seen_usernames: set[str] = set()
 
     for line_num, raw_row in enumerate(reader, start=2):
-        # Skip completely blank rows
         if not any((v or "").strip() for v in raw_row.values()):
             continue
 
-        username_raw = (raw_row.get(header_map["username"]) or "").strip()
-        full_name = (raw_row.get(header_map.get("full_name", ""), "") or "").strip()
-        key_raw = (raw_row.get(header_map["ssh_public_key"]) or "").strip()
-        approved_raw = (raw_row.get(header_map["approved"]) or "").strip().lower()
+        full_name = (raw_row.get(name_col) or "").strip()
+        email_raw = (raw_row.get(email_col) or "").strip()
+        key_raw = (raw_row.get(key_col) or "").strip()
+        approved_raw = raw_row.get(approved_col) or ""
+        admin_raw = raw_row.get(admin_col) or ""
 
         try:
-            username = validate_username(username_raw)
+            wpi_email, username = parse_wpi_email(email_raw)
         except SyncError as exc:
             raise SyncError(f"Row {line_num}: {exc}") from exc
 
+        if not full_name:
+            raise SyncError(f"Row {line_num} ({username}): name is required.")
+
         if username in seen_usernames:
-            raise SyncError(f"Row {line_num}: duplicate username {username!r} in sheet.")
+            raise SyncError(f"Row {line_num}: duplicate user {username!r} ({wpi_email}) in sheet.")
         seen_usernames.add(username)
 
-        if approved_raw in TRUTHY_VALUES:
-            approved = True
-        elif approved_raw in FALSY_VALUES:
-            approved = False
-        else:
-            raise SyncError(
-                f"Row {line_num} ({username}): invalid approved value {approved_raw!r}; expected TRUE or FALSE."
-            )
+        approved = parse_bool_flag(approved_raw, "approved", line_num, username)
+        admin = parse_bool_flag(admin_raw, "admin", line_num, username)
 
         try:
             ssh_key = validate_ssh_key(key_raw)
@@ -235,9 +279,11 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
         rows.append(
             {
                 "username": username,
-                "full_name": full_name or username,
+                "full_name": full_name,
+                "email": wpi_email,
                 "ssh_keys": [ssh_key],
                 "approved": approved,
+                "admin": admin and approved,
             }
         )
 
@@ -278,36 +324,43 @@ def reconcile_users(
             entry = {
                 "username": uname,
                 "full_name": row["full_name"],
+                "email": row["email"],
                 "ssh_keys": row["ssh_keys"],
+                "admin": row["admin"],
                 "state": "present",
             }
             result.append(entry)
 
             if prev is None:
-                changes.append(f"[ADD]        {uname} ({row['full_name']})")
+                tag = "[ADD ADMIN]" if row["admin"] else "[ADD]      "
+                changes.append(f"{tag} {uname} ({row['full_name']}, {row['email']})")
             else:
                 if prev.get("state") == "absent":
-                    changes.append(f"[REACTIVATE] {uname} (approved=TRUE)")
+                    changes.append(f"[REACTIVATE]  {uname} (approved=TRUE)")
+                if not prev.get("admin", False) and row["admin"]:
+                    changes.append(f"[GRANT ADMIN] {uname} (passwordless sudo enabled)")
+                elif prev.get("admin", False) and not row["admin"]:
+                    changes.append(f"[REVOKE ADMIN]{uname} (sudo removed)")
                 if prev.get("ssh_keys") != row["ssh_keys"]:
-                    changes.append(f"[KEY CHANGE] {uname} (SSH public key replaced)")
+                    changes.append(f"[KEY CHANGE]  {uname} (SSH public key replaced)")
                 if prev.get("full_name") != row["full_name"] and prev.get("state") == "present":
-                    changes.append(f"[UPDATE]     {uname} (full_name updated)")
+                    changes.append(f"[UPDATE]      {uname} (name updated)")
         else:
             if prev is not None:
-                # Existing user whose approval was set to FALSE -> explicitly deactivate in Ansible
                 entry = {
                     "username": uname,
                     "full_name": row["full_name"],
+                    "email": row["email"],
                     "ssh_keys": [],
+                    "admin": False,
                     "state": "absent",
                 }
                 result.append(entry)
                 if prev.get("state", "present") != "absent":
-                    changes.append(f"[DEACTIVATE] {uname} (approved=FALSE -> SSH disabled, /home preserved)")
+                    changes.append(f"[DEACTIVATE]  {uname} (approved=FALSE -> SSH/sudo disabled, /home preserved)")
             else:
-                changes.append(f"[PENDING]    {uname} (approved=FALSE, skipped)")
+                changes.append(f"[PENDING]     {uname} (approved=FALSE, skipped)")
 
-    # Handle users previously in users.yml who are no longer present in the sheet
     for uname, prev in sorted(existing_by_name.items()):
         if uname in sheet_by_name:
             continue
@@ -316,17 +369,19 @@ def reconcile_users(
                 {
                     "username": uname,
                     "full_name": prev.get("full_name", uname),
+                    "email": prev.get("email", f"{uname}@wpi.edu"),
                     "ssh_keys": [],
+                    "admin": False,
                     "state": "absent",
                 }
             )
             if prev.get("state", "present") != "absent":
-                changes.append(f"[DEACTIVATE] {uname} (missing from sheet + --remove-missing)")
+                changes.append(f"[DEACTIVATE]  {uname} (missing from sheet + --remove-missing)")
         else:
             result.append(prev)
             if prev.get("state", "present") == "present":
                 changes.append(
-                    f"[KEEP]       {uname} (missing from sheet; pass --remove-missing to deactivate)"
+                    f"[KEEP]        {uname} (missing from sheet; pass --remove-missing to deactivate)"
                 )
 
     result.sort(key=lambda u: u["username"])

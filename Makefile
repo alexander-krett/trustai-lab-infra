@@ -1,12 +1,6 @@
 SHELL := /bin/bash
 .PHONY: help sync-users check apply test lint galaxy
 
-# Load .env if present (contains GSHEET_URL, etc.)
-ifneq (,$(wildcard .env))
-	include .env
-	export
-endif
-
 help:
 	@echo "Gerych Lab DGX Spark Infrastructure"
 	@echo ""
@@ -21,10 +15,11 @@ galaxy:
 	ansible-galaxy collection install -r requirements.yml
 
 sync-users:
-	@if [ -z "$$GSHEET_URL" ]; then \
+	@if [ -f .env ]; then . ./.env || exit 1; fi; \
+	if [ -z "$$GSHEET_URL" ]; then \
 		echo "Error: GSHEET_URL is not set. Copy .env.example to .env and set GSHEET_URL."; \
 		exit 1; \
-	fi
+	fi; \
 	uv run python scripts/sync_users.py --sheet-url "$$GSHEET_URL"
 
 check:

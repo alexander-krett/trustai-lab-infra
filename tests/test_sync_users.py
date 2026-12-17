@@ -42,11 +42,12 @@ def test_normalize_sheet_url_preserves_gid() -> None:
     )
 
 
-def test_validate_username_rejects_reserved() -> None:
-    for bad in ["root", "ubuntu", "slurm", "systemd-journal", "BadCaps", "a"]:
+def test_parse_wpi_email_derives_username_and_rejects_bad() -> None:
+    assert sync_users.parse_wpi_email("AKrett@WPI.EDU") == ("akrett@wpi.edu", "akrett")
+
+    for bad in ["jdoe@gmail.com", "notanemail", "root@wpi.edu", "ubuntu@wpi.edu", "a@wpi.edu"]:
         with pytest.raises(sync_users.SyncError):
-            sync_users.validate_username(bad)
-    assert sync_users.validate_username("jdoe_1") == "jdoe_1"
+            sync_users.parse_wpi_email(bad)
 
 
 def test_validate_ssh_key_rejects_invalid_and_accepts_valid(valid_ed25519_key: str) -> None:
@@ -62,66 +63,105 @@ def test_validate_ssh_key_rejects_invalid_and_accepts_valid(valid_ed25519_key: s
         sync_users.validate_ssh_key(f"{valid_ed25519_key}\n{valid_ed25519_key}")
 
 
-def test_parse_sheet_rows_rejects_empty_and_missing_headers(valid_ed25519_key: str) -> None:
+def test_parse_google_form_headers(valid_ed25519_key: str) -> None:
+    rows = sync_users.parse_sheet_rows(
+        "Timestamp,Name,WPI Email,SSH Public Key,Approved (True/False),Admin (True/False)\n"
+        f"12/17/2026 12:28:19,John Smith,testing@wpi.edu,{valid_ed25519_key},TRUE,FALSE\n"
+    )
+    assert len(rows) == 1
+    assert rows[0]["username"] == "testing"
+    assert rows[0]["approved"] is True
+    assert rows[0]["admin"] is False
+
+
+def test_parse_sheet_rows_rejects_empty_missing_headers_and_bad_rows(valid_ed25519_key: str) -> None:
+    # Header-only sheet
     with pytest.raises(sync_users.SyncError):
-        sync_users.parse_sheet_rows("username,full_name,ssh_public_key,approved\n")
+        sync_users.parse_sheet_rows("name,wpi_email,ssh_key,approved,admin\n")
 
+    # Missing admin column
     with pytest.raises(sync_users.SyncError):
-        sync_users.parse_sheet_rows("username,ssh_public_key\njdoe," + valid_ed25519_key + "\n")
+        sync_users.parse_sheet_rows(f"name,wpi_email,ssh_key,approved\nJane,jdoe@wpi.edu,{valid_ed25519_key},TRUE\n")
+
+    # Empty name
+    with pytest.raises(sync_users.SyncError):
+        sync_users.parse_sheet_rows(
+            f"name,wpi_email,ssh_key,approved,admin\n,jdoe@wpi.edu,{valid_ed25519_key},TRUE,FALSE\n"
+        )
+
+    # Non-WPI email
+    with pytest.raises(sync_users.SyncError):
+        sync_users.parse_sheet_rows(
+            f"name,wpi_email,ssh_key,approved,admin\nJane,jdoe@mit.edu,{valid_ed25519_key},TRUE,FALSE\n"
+        )
 
 
-def test_reconcile_users_deactivates_and_preserves_missing(
+def test_reconcile_users_admin_grant_revoke_and_deactivation(
     valid_ed25519_key: str, second_ed25519_key: str
 ) -> None:
     existing = [
         {
             "username": "jdoe",
             "full_name": "Jane Doe",
+            "email": "jdoe@wpi.edu",
             "ssh_keys": [valid_ed25519_key],
+            "admin": True,
             "state": "present",
         },
         {
             "username": "alumni",
             "full_name": "Old Student",
+            "email": "alumni@wpi.edu",
             "ssh_keys": [valid_ed25519_key],
+            "admin": False,
             "state": "present",
         },
     ]
 
     csv_text = (
-        "username,full_name,ssh_public_key,approved\n"
-        f"jdoe,Jane Doe,{second_ed25519_key},FALSE\n"
-        f"newuser,New Student,{valid_ed25519_key},TRUE\n"
-        f"pending,Pending Student,{valid_ed25519_key},FALSE\n"
+        "name,wpi_email,ssh_key,approved,admin\n"
+        f"Jane Doe,jdoe@wpi.edu,{second_ed25519_key},FALSE,TRUE\n"
+        f"Alex Krett,akrett@wpi.edu,{valid_ed25519_key},TRUE,TRUE\n"
+        f"New Student,newuser@wpi.edu,{valid_ed25519_key},TRUE,FALSE\n"
+        f"Pending Student,pending@wpi.edu,{valid_ed25519_key},FALSE,FALSE\n"
     )
     sheet_rows = sync_users.parse_sheet_rows(csv_text)
 
-    # Without --remove-missing, 'alumni' is preserved while 'jdoe' is deactivated (approved=FALSE)
     merged, changes = sync_users.reconcile_users(existing, sheet_rows, remove_missing=False)
     by_name = {u["username"]: u for u in merged}
 
+    # Deactivating jdoe forces admin=False and clears keys
     assert by_name["jdoe"]["state"] == "absent"
+    assert by_name["jdoe"]["admin"] is False
     assert by_name["jdoe"]["ssh_keys"] == []
+
+    # Admin and normal student
+    assert by_name["akrett"]["state"] == "present"
+    assert by_name["akrett"]["admin"] is True
     assert by_name["newuser"]["state"] == "present"
+    assert by_name["newuser"]["admin"] is False
+
+    # Missing user preserved unless --remove-missing
     assert by_name["alumni"]["state"] == "present"
     assert "pending" not in by_name
-    assert any("[DEACTIVATE] jdoe" in c for c in changes)
-    assert any("[ADD]        newuser" in c for c in changes)
-    assert any("[PENDING]    pending" in c for c in changes)
+    assert any("[ADD ADMIN] akrett" in c for c in changes)
+    assert any("[DEACTIVATE]  jdoe" in c for c in changes)
 
-    # With --remove-missing, 'alumni' becomes state=absent
     merged_rm, _ = sync_users.reconcile_users(existing, sheet_rows, remove_missing=True)
     by_name_rm = {u["username"]: u for u in merged_rm}
     assert by_name_rm["alumni"]["state"] == "absent"
+    assert by_name_rm["alumni"]["admin"] is False
 
 
 def test_write_and_reload_users_yaml(tmp_path: Path, valid_ed25519_key: str) -> None:
     out = tmp_path / "users.yml"
     users = [
         {
-            "username": "jdoe",
-            "full_name": "Jane Doe",
+            "username": "akrett",
+            "full_name": "Alex Krett",
+            "email": "akrett@wpi.edu",
             "ssh_keys": [valid_ed25519_key],
+            "admin": True,
             "state": "present",
         }
     ]
