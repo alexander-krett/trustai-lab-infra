@@ -26,14 +26,15 @@ login_slice_cpu_quota: "200%"
 # Storage & quotas (on the filesystem backing /home)
 user_quota_soft_gb: 270
 user_quota_hard_gb: 300
-disk_warning_percent: 85
+disk_warning_percent: 75
+disk_critical_percent: 85
 create_shared_dir: false
 shared_dir_path: "/srv/gerych/shared"
 
 # Read-only web status dashboard
 status_web_port: 8080
-# Use "0.0.0.0" when restricted by UFW/campus network, or "127.0.0.1" for SSH-tunnel-only access
-status_web_bind_host: "0.0.0.0"
+# Default to localhost (SSH tunnel) until WPI campus/VPN CIDRs and UFW are verified.
+status_web_bind_host: "127.0.0.1"
 status_web_cache_seconds: 15
 
 # Network & SSH hardening

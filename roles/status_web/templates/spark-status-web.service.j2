@@ -11,12 +11,14 @@ Environment=LAB_NAME={{ lab_name }}
 Environment=STATUS_WEB_HOST={{ status_web_bind_host }}
 Environment=STATUS_WEB_PORT={{ status_web_port }}
 Environment=STATUS_CACHE_SECONDS={{ status_web_cache_seconds }}
-Environment=USER_QUOTA_HARD_GB={{ user_quota_hard_gb }}
 Environment=DISK_WARNING_PERCENT={{ disk_warning_percent }}
-Environment=LAB_STUDENT_GROUP={{ lab_student_group }}
+Environment=DISK_CRITICAL_PERCENT={{ disk_critical_percent }}
+Environment=QUOTA_REPORT_PATH=/run/spark-status/quotas.json
 ExecStart=/usr/bin/python3 /opt/spark-status/spark_status_web.py
 Restart=always
 RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 

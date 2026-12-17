@@ -7,31 +7,45 @@
     create_home: false
     state: present
 
-- name: Create /opt/spark-status directory
+- name: Create /opt/spark-status and /run/spark-status directories
   ansible.builtin.file:
-    path: /opt/spark-status
+    path: "{{ item.path }}"
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "/opt/spark-status", mode: "0755" }
+    - { path: "/run/spark-status", mode: "0755" }
 
-- name: Install spark_status_web.py
+- name: Install spark_status_web.py and update_quota_report.py
   ansible.builtin.copy:
-    src: spark_status_web.py
-    dest: /opt/spark-status/spark_status_web.py
+    src: "{{ item }}"
+    dest: "/opt/spark-status/{{ item }}"
     owner: root
     group: root
     mode: "0755"
+  loop:
+    - spark_status_web.py
+    - update_quota_report.py
   notify: Restart spark-status-web
 
-- name: Allow sparkstatus to read filesystem quota summary via repquota/xfs_quota only
+- name: Remove legacy sparkstatus sudoers rule if present
+  ansible.builtin.file:
+    path: /etc/sudoers.d/sparkstatus
+    state: absent
+
+- name: Install root-owned quota report systemd service and timer
   ansible.builtin.template:
-    src: sparkstatus-sudoers.j2
-    dest: /etc/sudoers.d/sparkstatus
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
     owner: root
     group: root
-    mode: "0440"
-    validate: "visudo -cf %s"
+    mode: "0644"
+  loop:
+    - { src: "spark-quota-report.service.j2", dest: "spark-quota-report.service" }
+    - { src: "spark-quota-report.timer.j2", dest: "spark-quota-report.timer" }
+  notify: Reload systemd daemon
 
 - name: Install spark-status-web systemd service
   ansible.builtin.template:
@@ -44,9 +58,19 @@
     - Reload systemd daemon
     - Restart spark-status-web
 
-- name: Enable and start spark-status-web service
+- name: Enable and start quota report timer and status web service
   ansible.builtin.systemd:
-    name: spark-status-web
+    name: "{{ item }}"
     enabled: true
     state: started
     daemon_reload: true
+  loop:
+    - spark-quota-report.timer
+    - spark-status-web
+  when: not ansible_check_mode or item in ansible_facts.services or (item ~ '.service') in ansible_facts.services
+
+- name: Run initial quota report snapshot
+  ansible.builtin.systemd:
+    name: spark-quota-report.service
+    state: started
+  when: not ansible_check_mode or 'spark-quota-report.service' in ansible_facts.services

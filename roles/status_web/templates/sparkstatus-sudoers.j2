@@ -1,3 +1,0 @@
-# Managed by Ansible (gerych-lab-infra)
-# Narrow sudoers entry solely for reading per-user block totals without opening /home permissions.
-sparkstatus ALL=(root) NOPASSWD: /usr/sbin/repquota -u -O csv *, /usr/sbin/repquota -u *, /usr/sbin/xfs_quota -x -c *

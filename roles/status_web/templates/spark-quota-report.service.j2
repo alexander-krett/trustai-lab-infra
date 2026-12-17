@@ -1,0 +1,12 @@
+# Managed by Ansible (gerych-lab-infra)
+[Unit]
+Description=Refresh sanitized per-user disk quota JSON for Spark status dashboard
+
+[Service]
+Type=oneshot
+RuntimeDirectory=spark-status
+RuntimeDirectoryPreserve=yes
+Environment=LAB_STUDENT_GROUP={{ lab_student_group }}
+Environment=USER_QUOTA_HARD_GB={{ user_quota_hard_gb }}
+Environment=QUOTA_REPORT_PATH=/run/spark-status/quotas.json
+ExecStart=/usr/bin/python3 /opt/spark-status/update_quota_report.py

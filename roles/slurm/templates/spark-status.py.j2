@@ -8,9 +8,9 @@ import subprocess
 import sys
 
 
-def run_cmd(cmd: list[str]) -> str:
+def run_cmd(cmd: list[str]) -> tuple[int, str]:
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    return proc.stdout.strip()
+    return proc.returncode, proc.stdout.strip()
 
 
 def read_mem_summary() -> str:
@@ -28,10 +28,10 @@ def read_mem_summary() -> str:
 
 
 def get_unscheduled_gpu_pids() -> list[str]:
-    out = run_cmd(
+    rc, out = run_cmd(
         ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"]
     )
-    if not out:
+    if rc != 0 or not out:
         return []
     unscheduled: list[str] = []
     for line in out.splitlines():
@@ -54,18 +54,22 @@ def main() -> int:
     print("{{ lab_name }} — DGX Spark Status")
     print("=" * 46)
 
-    running = run_cmd(["squeue", "-h", "-t", "R", "-o", "%u|%M|%L|%q"])
-    if running:
+    run_rc, running = run_cmd(["squeue", "-h", "-t", "R", "-o", "%u|%M|%L|%q"])
+    pend_rc, pending = run_cmd(["squeue", "-h", "-t", "PD", "-o", "%i|%u|%q|%l|%r"])
+
+    if run_rc != 0:
+        print("GPU State      : UNKNOWN (Slurm query failed)")
+    elif running:
         user, elapsed, left, qos = running.splitlines()[0].split("|", 3)
         print(f"GPU State      : BUSY ({user}, qos={qos})")
         print(f"Elapsed / Left : {elapsed} elapsed, {left} remaining")
     else:
         print("GPU State      : AVAILABLE")
 
-    gpu_info = run_cmd(
+    gpu_rc, gpu_info = run_cmd(
         ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"]
     )
-    if gpu_info:
+    if gpu_rc == 0 and gpu_info:
         util, temp = [p.strip() for p in gpu_info.splitlines()[0].split(",", 1)]
         print(f"GPU Util / Temp: {util}% | {temp}°C")
 
@@ -75,10 +79,11 @@ def main() -> int:
     if unscheduled:
         print(f"WARNING        : Unscheduled GPU process(es): {', '.join(unscheduled)}")
 
-    pending = run_cmd(["squeue", "-h", "-t", "PD", "-o", "%i|%u|%q|%l|%r"])
     print("\nQueue")
     print("-" * 46)
-    if pending:
+    if pend_rc != 0:
+        print("  (unavailable — Slurm query failed)")
+    elif pending:
         for idx, line in enumerate(pending.splitlines(), start=1):
             jid, user, qos, limit, reason = line.split("|", 4)
             print(f"  {idx}. {user:<14} {qos:<12} limit={limit} ({reason})")
@@ -87,8 +92,8 @@ def main() -> int:
 
     user_name = os.environ.get("USER", "")
     if user_name:
-        quota_out = run_cmd(["quota", "-u", user_name, "-s", "-w"])
-        if quota_out:
+        q_rc, quota_out = run_cmd(["quota", "-u", user_name, "-s", "-w"])
+        if q_rc == 0 and quota_out:
             print("\nYour Disk Quota")
             print("-" * 46)
             print(quota_out)

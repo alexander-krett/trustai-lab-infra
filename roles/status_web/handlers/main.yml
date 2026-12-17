@@ -7,3 +7,4 @@
   ansible.builtin.systemd:
     name: spark-status-web
     state: restarted
+  when: not ansible_check_mode or 'spark-status-web.service' in ansible_facts.services
