@@ -18,6 +18,13 @@
     name: mariadb
     enabled: true
     state: started
+  when: not ansible_check_mode or 'mariadb.service' in ansible_facts.services
+
+- name: Check for a running MariaDB socket during dry runs
+  ansible.builtin.stat:
+    path: /run/mysqld/mysqld.sock
+  register: slurm_mariadb_socket
+  when: ansible_check_mode
 
 - name: Check if Munge key exists
   ansible.builtin.stat:
@@ -36,12 +43,14 @@
     owner: munge
     group: munge
     mode: "0400"
+  when: not ansible_check_mode or slurm_munge_key_stat.stat.exists
 
 - name: Ensure Munge is enabled and running
   ansible.builtin.systemd:
     name: munge
     enabled: true
     state: started
+  when: not ansible_check_mode or 'munge.service' in ansible_facts.services
 
 - name: Ensure /etc/slurm and log/spool directories exist
   ansible.builtin.file:
@@ -55,6 +64,7 @@
     - { path: "/var/log/slurm", owner: "slurm", group: "slurm", mode: "0755" }
     - { path: "/var/spool/slurmctld", owner: "slurm", group: "slurm", mode: "0755" }
     - { path: "/var/spool/slurmd", owner: "root", group: "root", mode: "0755" }
+  when: not ansible_check_mode or item.owner == 'root' or 'slurmctld.service' in ansible_facts.services
 
 - name: Check for persisted Slurm DB password file
   ansible.builtin.stat:
@@ -68,6 +78,8 @@
     owner: root
     group: root
     mode: "0600"
+  no_log: true
+  diff: false
   when:
     - (slurm_db_password | length) == 0
     - not slurm_dbd_pw_stat.stat.exists
@@ -76,19 +88,24 @@
   ansible.builtin.slurp:
     src: /etc/slurm/.slurmdbd_pw
   register: slurm_dbd_pw_file
-  when: (slurm_db_password | length) == 0
+  when:
+    - (slurm_db_password | length) == 0
+    - not ansible_check_mode or slurm_dbd_pw_stat.stat.exists
+  no_log: true
 
 - name: Set effective Slurm DB password fact
   ansible.builtin.set_fact:
     slurm_effective_db_password: >-
       {{ slurm_db_password if (slurm_db_password | length) > 0 else (slurm_dbd_pw_file.content | b64decode | trim) }}
   no_log: true
+  when: not ansible_check_mode or (slurm_db_password | length) > 0 or slurm_dbd_pw_stat.stat.exists
 
 - name: Create Slurm accounting database in MariaDB
   ansible.mysql.mysql_db:
     name: slurm_acct_db
     state: present
     login_unix_socket: /run/mysqld/mysqld.sock
+  when: not ansible_check_mode or (slurm_mariadb_socket.stat.issock | default(false))
 
 - name: Create Slurm MariaDB accounting user
   ansible.mysql.mysql_user:
@@ -102,10 +119,13 @@
     - localhost
     - 127.0.0.1
   no_log: true
+  when:
+    - not ansible_check_mode or (slurm_mariadb_socket.stat.issock | default(false))
+    - not ansible_check_mode or slurm_effective_db_password is defined
 
 - name: Compute Slurm allocatable memory fact
   ansible.builtin.set_fact:
-    slurm_allocatable_memory_mb: "{{ (ansible_memtotal_mb | int) - (slurm_reserved_memory_mb | int) }}"
+    slurm_allocatable_memory_mb: "{{ (ansible_facts['memtotal_mb'] | int) - (slurm_reserved_memory_mb | int) }}"
 
 - name: Configure slurmdbd.conf
   ansible.builtin.template:
@@ -115,7 +135,27 @@
     group: slurm
     mode: "0600"
   no_log: true
+  diff: false
   notify: Restart slurmdbd
+  when: not ansible_check_mode or slurm_effective_db_password is defined
+
+# Flush before any controller or worker restarts can be queued.
+- name: Apply pending Munge and slurmdbd changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start slurmdbd
+  ansible.builtin.systemd:
+    name: slurmdbd
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'slurmdbd.service' in ansible_facts.services
+
+- name: Wait for slurmdbd port 6819 to listen
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 6819
+    timeout: 30
+  when: not ansible_check_mode
 
 - name: Configure cgroup.conf
   ansible.builtin.template:
@@ -128,7 +168,7 @@
     - Restart slurmctld
     - Restart slurmd
 
-- name: Configure gres.conf with NVML auto-detection
+- name: Configure gres.conf for the Spark GPU
   ansible.builtin.template:
     src: gres.conf.j2
     dest: /etc/slurm/gres.conf
@@ -150,20 +190,24 @@
     - Restart slurmctld
     - Restart slurmd
 
-- name: Enable and start slurmdbd
-  ansible.builtin.systemd:
-    name: slurmdbd
-    enabled: true
-    state: started
+- name: Validate GPU configuration before restarting Slurm
+  ansible.builtin.command: slurmd -G
+  register: slurm_slurmd_g
+  changed_when: false
+  when: not ansible_check_mode
 
-- name: Flush handlers before sacctmgr cluster registration
-  ansible.builtin.meta: flush_handlers
-
-- name: Wait for slurmdbd port 6819 to listen
-  ansible.builtin.wait_for:
-    host: 127.0.0.1
-    port: 6819
-    timeout: 30
+- name: Verify Slurm reports the Spark GPU
+  vars:
+    # Slurm 23.11 writes the GRES summary to stderr even on success.
+    slurm_gres_output: "{{ slurm_slurmd_g.stdout_lines + slurm_slurmd_g.stderr_lines }}"
+    slurm_gpu_lines: "{{ slurm_gres_output | select('search', 'Name=gpu( |$)') | list }}"
+  ansible.builtin.assert:
+    that:
+      - slurm_gpu_lines | length == 1
+      - slurm_gpu_lines[0] is search('Count=1( |$)')
+      - slurm_gpu_lines[0] is search('File=/dev/nvidia0( |$)')
+    fail_msg: "Expected one GPU at /dev/nvidia0. slurmd -G reported {{ slurm_gres_output }}"
+  when: not ansible_check_mode
 
 - name: Register Slurm cluster in accounting DB if missing
   ansible.builtin.shell: |
@@ -209,6 +253,15 @@
     executable: /bin/bash
   changed_when: false
 
+- name: Verify slurmd hardware detection (slurmd -C)
+  ansible.builtin.command: slurmd -C
+  register: slurm_slurmd_c
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Apply controller and worker changes after accounting is ready
+  ansible.builtin.meta: flush_handlers
+
 - name: Enable and start slurmctld and slurmd
   ansible.builtin.systemd:
     name: "{{ item }}"
@@ -217,9 +270,10 @@
   loop:
     - slurmctld
     - slurmd
+  when: not ansible_check_mode or (item ~ '.service') in ansible_facts.services
 
 - name: Ensure node is resumed in Slurm
-  ansible.builtin.command: scontrol update nodename={{ ansible_hostname }} state=RESUME
+  ansible.builtin.command: scontrol update nodename={{ ansible_facts['hostname'] }} state=RESUME
   changed_when: false
   failed_when: false
 

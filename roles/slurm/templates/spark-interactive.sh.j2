@@ -31,7 +31,7 @@ echo "Requesting interactive GPU session on {{ slurm_cluster_name }} (time=${TIM
 exec srun \
   --qos=interactive \
   --gres=gpu:1 \
-  --cpus-per-task={{ ansible_processor_vcpus }} \
+  --cpus-per-task={{ ansible_facts['processor_vcpus'] }} \
   --mem={{ slurm_allocatable_memory_mb }}M \
   --time="${TIME}" \
   --job-name="interactive" \

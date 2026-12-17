@@ -3,18 +3,22 @@
   ansible.builtin.systemd:
     name: munge
     state: restarted
+  when: not ansible_check_mode or 'munge.service' in ansible_facts.services
 
 - name: Restart slurmdbd
   ansible.builtin.systemd:
     name: slurmdbd
     state: restarted
+  when: not ansible_check_mode or 'slurmdbd.service' in ansible_facts.services
 
 - name: Restart slurmctld
   ansible.builtin.systemd:
     name: slurmctld
     state: restarted
+  when: not ansible_check_mode or 'slurmctld.service' in ansible_facts.services
 
 - name: Restart slurmd
   ansible.builtin.systemd:
     name: slurmd
     state: restarted
+  when: not ansible_check_mode or 'slurmd.service' in ansible_facts.services
