@@ -2,6 +2,7 @@
 - name: Inspect filesystem backing /home
   ansible.builtin.command: findmnt -n -o FSTYPE,OPTIONS,TARGET -T /home
   register: storage_quotas_home_findmnt
+  check_mode: false
   changed_when: false
 
 - name: Parse /home filesystem facts
@@ -9,6 +10,14 @@
     storage_quotas_home_fstype: "{{ storage_quotas_home_findmnt.stdout.split()[0] }}"
     storage_quotas_home_mount_opts: "{{ storage_quotas_home_findmnt.stdout.split()[1].split(',') }}"
     storage_quotas_home_mount_target: "{{ storage_quotas_home_findmnt.stdout.split()[2] }}"
+
+- name: Verify /home filesystem supports Linux user quotas (ext4 or xfs)
+  ansible.builtin.assert:
+    that:
+      - storage_quotas_home_fstype in ['ext4', 'xfs']
+    fail_msg: >-
+      Unsupported filesystem '{{ storage_quotas_home_fstype }}' backing /home ({{ storage_quotas_home_mount_target }}).
+      Quotas require ext4 or xfs; refuse to continue silently without enforcing storage limits.
 
 - name: Check whether user quotas are currently active on /home mount
   ansible.builtin.set_fact:
@@ -21,6 +30,7 @@
 - name: Read fstab entry for /home mount target when quota option is not yet active
   ansible.builtin.command: "findmnt --fstab -n -o SOURCE,TARGET,FSTYPE,OPTIONS {{ storage_quotas_home_mount_target }}"
   register: storage_quotas_home_fstab_entry
+  check_mode: false
   changed_when: false
   failed_when: false
   when: not storage_quotas_home_active
@@ -49,11 +59,11 @@
     - storage_quotas_home_fstype == 'xfs'
     - storage_quotas_home_fstab_entry.rc == 0
 
-- name: Notify admin if a reboot is needed to initialize root filesystem quotas
+- name: Warn clearly if quotas are NOT yet active until reboot
   ansible.builtin.debug:
     msg: >-
-      User quota option was added to /etc/fstab for {{ storage_quotas_home_mount_target }} ({{ storage_quotas_home_fstype }}).
-      Reboot the DGX Spark once (then re-run `make apply`) so systemd initializes quotas cleanly without forcing quotacheck on an active root filesystem.
+      [ACTION REQUIRED] Quotas are NOT YET ENFORCED on {{ storage_quotas_home_mount_target }} ({{ storage_quotas_home_fstype }}).
+      /etc/fstab has been updated; reboot the DGX Spark once and re-run `make apply` to enforce 300 GB limits.
   when: not storage_quotas_home_active
 
 - name: Check if ext4 aquota.user file exists
