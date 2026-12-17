@@ -1,0 +1,5 @@
+# Managed by Ansible (gerych-lab-infra)
+# Passwordless sudo for approved lab users marked admin: true in users.yml.
+{% for user in lab_users | selectattr('state', 'equalto', 'present') | selectattr('admin', 'defined') | selectattr('admin') | list %}
+{{ user.username }} ALL=(ALL:ALL) NOPASSWD: ALL
+{% endfor %}
