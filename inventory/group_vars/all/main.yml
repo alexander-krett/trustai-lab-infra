@@ -6,17 +6,21 @@ slurm_account_name: "gerych"
 lab_student_group: "lab-students"
 
 # Slurm scheduling & resource limits
-# Reserve 16 GB for OS, slurmdbd, MariaDB, status web, and student SSH/VS Code slices.
-# Leaves ~112 GB nominal memory for exclusive research workloads.
-slurm_reserved_memory_mb: 16384
+# Reserve 32 GB for OS, NVIDIA services, slurmdbd, MariaDB, status web, and all SSH/VS Code slices.
+# Leaves ~96 GiB nominal memory for exclusive research workloads until real usage is observed.
+slurm_reserved_memory_mb: 32768
 slurm_default_time: "06:00:00"
 slurm_max_time: "24:00:00"
 slurm_interactive_default_time: "02:00:00"
 slurm_interactive_max_time: "04:00:00"
 
-# Interactive SSH login slice limits (per user, keeps VS Code/uv responsive without OOMing jobs)
-login_slice_memory_high: "3G"
-login_slice_memory_max: "4G"
+# Interactive SSH/VS Code login slice limits:
+# - user.slice caps ALL logged-in users combined so they stay inside the reserved memory budget
+# - user-.slice caps each individual user so one VS Code instance cannot starve others
+login_total_slice_memory_high: "14G"
+login_total_slice_memory_max: "16G"
+login_slice_memory_high: "2G"
+login_slice_memory_max: "3G"
 login_slice_cpu_quota: "200%"
 
 # Storage & quotas (on the filesystem backing /home)

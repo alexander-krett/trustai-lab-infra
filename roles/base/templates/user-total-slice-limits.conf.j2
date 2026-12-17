@@ -1,0 +1,6 @@
+# Managed by Ansible (gerych-lab-infra)
+# Aggregate cap across ALL interactive SSH/VS Code user sessions combined (user.slice).
+# Keeps concurrent login users within the reserved memory budget so Slurm jobs never OOM.
+[Slice]
+MemoryHigh={{ login_total_slice_memory_high }}
+MemoryMax={{ login_total_slice_memory_max }}

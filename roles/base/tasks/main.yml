@@ -34,14 +34,25 @@
   ansible.builtin.file:
     path: /usr/local/bin/uv
     mode: "0755"
+  when: not ansible_check_mode or base_uv_bin.stat.exists
 
-- name: Create systemd user-.slice drop-in directory
+- name: Create systemd user.slice and user-.slice drop-in directories
   ansible.builtin.file:
-    path: /etc/systemd/system/user-.slice.d
+    path: "{{ item }}"
     state: directory
     mode: "0755"
+  loop:
+    - /etc/systemd/system/user.slice.d
+    - /etc/systemd/system/user-.slice.d
 
-- name: Configure resource limits for SSH/VS Code user login slices
+- name: Configure aggregate memory cap for all logged-in users combined (user.slice)
+  ansible.builtin.template:
+    src: user-total-slice-limits.conf.j2
+    dest: /etc/systemd/system/user.slice.d/50-lab-total-limits.conf
+    mode: "0644"
+  notify: Reload systemd daemon
+
+- name: Configure per-user resource limits for SSH/VS Code login slices (user-.slice)
   ansible.builtin.template:
     src: user-slice-limits.conf.j2
     dest: /etc/systemd/system/user-.slice.d/50-lab-limits.conf
@@ -84,6 +95,7 @@
     name: fail2ban
     enabled: true
     state: started
+  when: not ansible_check_mode or 'fail2ban.service' in ansible_facts.services
 
 - name: Validate allowed_cidrs is populated when manage_firewall is true
   ansible.builtin.assert:
