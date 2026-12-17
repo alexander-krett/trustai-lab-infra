@@ -13,16 +13,19 @@ make galaxy
 
 ## 2. Google Sheet Setup (Student Onboarding)
 
-Create a private Google Sheet (shared only with authorized lab admins, or fed by a WPI-authenticated Google Form) with these exact header columns:
+Create a private Google Sheet (shared only with authorized lab admins, or fed by a WPI-authenticated Google Form) with these 5 columns in order:
 
-| username | full_name | ssh_public_key | approved |
-|---|---|---|---|
-| jdoe | Jane Doe | ssh-ed25519 AAAA... jdoe@wpi.edu | TRUE |
-| jsmith | John Smith | ssh-ed25519 AAAA... jsmith@wpi.edu | FALSE |
+| name | wpi_email | ssh_key | approved | admin |
+|---|---|---|---|---|
+| Alex Krett | akrett@wpi.edu | ssh-ed25519 AAAA... akrett@wpi.edu | TRUE | TRUE |
+| Jane Doe | jdoe@wpi.edu | ssh-ed25519 AAAA... jdoe@wpi.edu | TRUE | FALSE |
+| John Smith | jsmith@wpi.edu | ssh-ed25519 AAAA... jsmith@wpi.edu | FALSE | FALSE |
 
 Rules enforced by `scripts/sync_users.py`:
-- **Approval is mandatory:** Only `approved = TRUE` creates/enables accounts. Flipping an existing student to `approved = FALSE` sets `state: absent`, locking their SSH access and Slurm association **without deleting `/home/<user>`**.
-- **Safety guards:** Empty/HTML sheet exports are rejected, SSH keys are validated with `ssh-keygen -lf`, system/reserved usernames are blocked, and Ansible refuses to touch pre-existing unmanaged Linux accounts.
+- **All five columns (`name`, `wpi_email`, `ssh_key`, `approved`, `admin`) are required** and non-empty (`username` is automatically derived from the `@wpi.edu` local part).
+- **Approval is mandatory:** Only `approved = TRUE` creates/enables accounts. Flipping an existing user to `approved = FALSE` sets `state: absent`, locks their account (`/usr/sbin/nologin`), strips `sudo`, clears SSH keys, cancels pending/active Slurm jobs and active login sessions, and removes their Slurm association **without deleting `/home/<user>`**.
+- **Admin control (`admin = TRUE`):** Grants `sudo` group membership and passwordless `sudo` via `/etc/sudoers.d/lab-admins` (and revokes both immediately if changed to `FALSE`). Only grant Edit access to the sheet to trusted lab admins!
+- **Safety guards:** Empty/HTML sheet exports are rejected, non-`@wpi.edu` emails are rejected, SSH keys are validated with `ssh-keygen -lf`, system/reserved usernames are blocked, and Ansible refuses to deactivate `ansible_user` or touch pre-existing unmanaged non-admin accounts.
 - **Manual execution only:** There is no cron job; changes are only pulled and applied when you run `make sync-users` and `make apply`.
 
 Copy `.env.example` to `.env` and set `GSHEET_URL`:
@@ -51,14 +54,16 @@ If `/home` shares `/` on `ext4` without `usrquota` already mounted, Ansible safe
 ### Running Live Acceptance Tests
 After deploying (and rebooting once if quotas were newly enabled):
 1. **Idempotency:** Run `make apply` a second time and verify `changed=0` (or minimal/no unexpected changes).
-2. **GPU & Slurm Check:** On the Spark, run `sudo slurmd -G` and `scontrol show node` to verify `Gres=gpu:1` and `RealMemory`.
+2. **GPU & Cgroup Check:** Verify `slurmd -C` and `slurmd -G` (`Name=gpu ... Count=1`), run the `examples/pytorch/train.sbatch` smoke test, and verify GPU memory allocations are reflected cleanly under unified-memory pressure (`sacct -j <id> --format=MaxRSS,AllocTRES`).
 3. **Exclusive Queue:** Have two users submit `sbatch --wrap="sleep 60"`; verify `squeue` shows only one running and the second `PD (Resources)`.
-4. **Status Dashboard:** Open `http://<spark-ip>:8080` (or via SSH tunnel `ssh -L 8080:127.0.0.1:8080 <user>@<spark-ip>`) and verify GPU, queue, memory, and per-user/total disk usage display cleanly.
-5. **Reboot Recovery:** `sudo reboot` the Spark and verify `slurmctld`, `slurmd`, `slurmdbd`, `mariadb`, quotas, and `spark-status-web` recover automatically.
+4. **Status Dashboard (Localhost Tunnel by Default):** Forward `ssh -L 8080:127.0.0.1:8080 <user>@<spark-ip>` and open `http://127.0.0.1:8080` to verify GPU, queue, memory, and per-user/total disk usage (`75%` warning / `85%` critical) display cleanly without `sudo`.
+5. **Reboot Recovery:** `sudo reboot` the Spark and verify `slurmctld`, `slurmd`, `slurmdbd`, `mariadb`, quotas, `spark-quota-report.timer`, and `spark-status-web` recover automatically.
+
+See also [recovery.md](recovery.md), [maintenance.md](maintenance.md), and [handoff.md](handoff.md).
 
 ## 5. Design Notes for Future Maintainers
 
 - **Why soft GPU guardrails on login shells instead of `systemd` `DeviceAllow`?**
-  `systemd`'s `DevicePolicy=strict` is allowlist-only (no `DeviceDeny`) and fragile across kernel updates, while `NVreg_DeviceFileMode` alters vendor driver module parameters. Instead, `/etc/profile.d/99-gerych-lab.sh` sets `CUDA_VISIBLE_DEVICES=""` in non-Slurm login shells, `user-.slice` caps SSH login sessions (`3G` high / `4G` max RAM, `200%` CPU), and `spark-status` / the web dashboard highlight any unscheduled GPU processes running outside Slurm.
+  `systemd`'s `DevicePolicy=strict` is allowlist-only (no `DeviceDeny`) and fragile across kernel updates, while `NVreg_DeviceFileMode` alters vendor driver module parameters. Instead, `/etc/profile.d/99-gerych-lab.sh` sets `CUDA_VISIBLE_DEVICES=""` in non-Slurm login shells, `user.slice` caps all logged-in users combined (`14G` high / `16G` max), `user-.slice` caps each individual user (`2G` high / `3G` max RAM, `200%` CPU), and `spark-status` / the web dashboard highlight any unscheduled GPU processes running outside Slurm.
 - **Vendor OS services:** The playbook inspects running `nvidia*` / `dgx*` units during preflight and leaves them alone unless `disable_dgx_dashboard_services: true` is explicitly set.
 - **Backups & Restricted Data:** The DGX Spark is a compute server, not archival storage. Local `/home` directories are not backed up automatically, and private `0700` directories do not by themselves satisfy WPI IRB/HIPAA/DUA storage approvals—follow WPI protocol requirements for clinical or restricted datasets.
