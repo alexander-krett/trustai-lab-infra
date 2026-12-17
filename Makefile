@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: help sync-users check apply test lint galaxy
+.PHONY: help sync-users require-users check apply test lint galaxy
 
 help:
 	@echo "Gerych Lab DGX Spark Infrastructure"
@@ -22,10 +22,16 @@ sync-users:
 	fi; \
 	uv run python scripts/sync_users.py --sheet-url "$$GSHEET_URL"
 
-check:
+require-users:
+	@if [ ! -s inventory/group_vars/all/users.yml ]; then \
+		echo "User inventory is missing or empty. Run 'make sync-users' first." >&2; \
+		exit 1; \
+	fi
+
+check: require-users
 	ansible-playbook playbooks/site.yml --check --diff
 
-apply:
+apply: require-users
 	ansible-playbook playbooks/site.yml --diff
 
 test:

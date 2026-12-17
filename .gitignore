@@ -7,3 +7,5 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 inventory/group_vars/all/vault.yml
+/.ansible/
+/inventory/group_vars/all/users.yml

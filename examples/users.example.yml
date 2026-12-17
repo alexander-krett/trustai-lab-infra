@@ -1,0 +1,10 @@
+---
+# Sample output only. Generate the real inventory with make sync-users.
+lab_users:
+  - username: example
+    full_name: Example Student
+    email: example@wpi.edu
+    ssh_keys:
+      - "ssh-ed25519 <public-key-placeholder>"
+    admin: false
+    state: present

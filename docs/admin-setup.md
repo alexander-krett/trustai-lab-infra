@@ -28,6 +28,8 @@ Rules enforced by `scripts/sync_users.py`:
 - **Safety guards:** Empty/HTML sheet exports are rejected, non-`@wpi.edu` emails are rejected, SSH keys are validated with `ssh-keygen -lf`, system/reserved usernames are blocked, and Ansible refuses to deactivate `ansible_user` or touch pre-existing unmanaged non-admin accounts.
 - **Manual execution only:** There is no cron job; changes are only pulled and applied when you run `make sync-users` and `make apply`.
 
+**Preserve the local roster when switching admin machines.** Sync uses the previous `inventory/group_vars/all/users.yml` to identify previously approved users. A fresh checkout skips unapproved rows, so it can miss pending deactivations. Transfer the previous roster securely before syncing an existing deployment. Git ignores this file.
+
 Copy `.env.example` to `.env` and set `GSHEET_URL`:
 
 ```bash

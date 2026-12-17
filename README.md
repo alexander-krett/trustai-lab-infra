@@ -26,4 +26,6 @@ make apply        # Apply configuration to the DGX Spark
 make test         # Run local unit tests & Ansible syntax checks
 ```
 
+Git ignores downloaded collections in `.ansible/` and the generated user roster in `inventory/group_vars/all/users.yml`. Run `make sync-users` before `make check` or `make apply` on a fresh checkout. See [the example roster](examples/users.example.yml) for the format.
+
 See [docs/admin-setup.md](docs/admin-setup.md) for initial setup and [docs/student-guide.md](docs/student-guide.md) for student onboarding.
