@@ -2,7 +2,7 @@
 """Sync lab user definitions from a Google Sheet CSV export into Ansible users.yml.
 
 Expected columns (case-insensitive):
-    name, wpi_email, ssh_key (or ssh_public_key), approved, admin
+    Name, WPI Email, SSH Public Key, Admin (Default False), Disable Account (Default False)
 
 Usage:
     python scripts/sync_users.py --sheet-url "$GSHEET_URL"
@@ -224,7 +224,11 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
     email_col = _pick_col(header_map, ("wpi_email", "wpi email", "email"))
     key_col = _pick_col(header_map, ("ssh_key", "ssh key", "ssh_public_key", "ssh public key"))
     approved_col = _pick_col(header_map, ("approved", "approved/not approved", "approved (true/false)"))
-    admin_col = _pick_col(header_map, ("admin", "admin/not admin", "admin (true/false)"))
+    disable_col = _pick_col(header_map, ("disable account (default false)", "disable account", "disable_account"))
+    admin_col = _pick_col(header_map, ("admin (default false)", "admin", "admin/not admin", "admin (true/false)"))
+    if approved_col and disable_col:
+        raise SyncError("Use either Disable Account or legacy Approved, not both.")
+    access_col = disable_col or approved_col
 
     missing: list[str] = []
     if not name_col:
@@ -233,8 +237,8 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
         missing.append("wpi_email")
     if not key_col:
         missing.append("ssh_key")
-    if not approved_col:
-        missing.append("approved")
+    if not access_col:
+        missing.append("disable account (or legacy approved)")
     if not admin_col:
         missing.append("admin")
     if missing:
@@ -253,8 +257,12 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
         full_name = (raw_row.get(name_col) or "").strip()
         email_raw = (raw_row.get(email_col) or "").strip()
         key_raw = (raw_row.get(key_col) or "").strip()
-        approved_raw = raw_row.get(approved_col) or ""
-        admin_raw = raw_row.get(admin_col) or ""
+        # A truncated row must never default to an enabled account.
+        if raw_row[access_col] is None or raw_row[admin_col] is None:
+            field = "disable account" if disable_col else "approval"
+            raise SyncError(f"Row {line_num}: missing {field} or admin cell.")
+        access_raw = raw_row[access_col].strip()
+        admin_raw = raw_row[admin_col].strip() or "FALSE"
 
         try:
             wpi_email, username = parse_wpi_email(email_raw)
@@ -268,7 +276,10 @@ def parse_sheet_rows(csv_text: str) -> list[dict[str, Any]]:
             raise SyncError(f"Row {line_num}: duplicate user {username!r} ({wpi_email}) in sheet.")
         seen_usernames.add(username)
 
-        approved = parse_bool_flag(approved_raw, "approved", line_num, username)
+        if disable_col:
+            approved = not parse_bool_flag(access_raw, "disable account", line_num, username)
+        else:
+            approved = parse_bool_flag(access_raw or "TRUE", "approved", line_num, username)
         admin = parse_bool_flag(admin_raw, "admin", line_num, username)
 
         try:
@@ -336,7 +347,7 @@ def reconcile_users(
                 changes.append(f"{tag} {uname} ({row['full_name']}, {row['email']})")
             else:
                 if prev.get("state") == "absent":
-                    changes.append(f"[REACTIVATE]  {uname} (approved=TRUE)")
+                    changes.append(f"[REACTIVATE]  {uname} (account enabled)")
                 if not prev.get("admin", False) and row["admin"]:
                     changes.append(f"[GRANT ADMIN] {uname} (passwordless sudo enabled)")
                 elif prev.get("admin", False) and not row["admin"]:
@@ -357,9 +368,9 @@ def reconcile_users(
                 }
                 result.append(entry)
                 if prev.get("state", "present") != "absent":
-                    changes.append(f"[DEACTIVATE]  {uname} (approved=FALSE -> SSH/sudo disabled, /home preserved)")
+                    changes.append(f"[DEACTIVATE]  {uname} (SSH/sudo disabled, /home preserved)")
             else:
-                changes.append(f"[PENDING]     {uname} (approved=FALSE, skipped)")
+                changes.append(f"[PENDING]     {uname} (account disabled, skipped)")
 
     for uname, prev in sorted(existing_by_name.items()):
         if uname in sheet_by_name:
@@ -386,6 +397,34 @@ def reconcile_users(
 
     result.sort(key=lambda u: u["username"])
     return result, changes
+
+
+def print_roster(users: list[dict[str, Any]], sheet_rows: list[dict[str, Any]]) -> None:
+    """Show intended access, including pending applicants omitted from inventory."""
+    inventory = {user["username"]: user for user in users}
+    sheet = {row["username"]: row for row in sheet_rows}
+    names = sorted(inventory.keys() | sheet.keys())
+    width = max([len("Username"), *map(len, names)])
+    counts = {"Admin": 0, "Student": 0, "Disabled": 0, "Pending": 0}
+
+    print("\nPlanned roster (after make apply)")
+    print(f"  {'Username':<{width}}  {'Access':<8}  Name")
+    for name in names:
+        user = inventory.get(name)
+        if user is None:
+            user = sheet[name]
+            access = "Pending"
+        elif user.get("state") == "absent":
+            access = "Disabled"
+        else:
+            access = "Admin" if user.get("admin") else "Student"
+        counts[access] += 1
+        full_name = " ".join(user.get("full_name", name).split())
+        note = " (missing from sheet)" if name not in sheet else ""
+        print(f"  {name:<{width}}  {access:<8}  {full_name}{note}")
+
+    totals = " | ".join(f"{label}: {count}" for label, count in counts.items())
+    print(f"Total: {len(names)} | {totals}")
 
 
 def write_users_yaml(path: Path, users: list[dict[str, Any]]) -> None:
@@ -438,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {line}")
     else:
         print("No user changes detected.")
+
+    print_roster(new_users, sheet_rows)
 
     if args.dry_run:
         print(f"\nDry run complete; {args.output} was not modified.")

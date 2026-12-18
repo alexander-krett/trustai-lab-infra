@@ -1,15 +1,17 @@
 # Routine Maintenance Guide
 
 ## 1. Onboarding & Offboarding Students
-1. Update the lab Google Sheet (`name`, `wpi_email`, `ssh_key`, `approved`, `admin`).
-   - Set `approved` to `TRUE` to onboard (and `admin` to `TRUE` only for maintainers).
-   - Set `approved` to `FALSE` when a student graduates or leaves (revokes SSH and `sudo`, cancels jobs/sessions, removes Slurm association, **preserves `/home/<user>`**).
+1. Update the lab Google Sheet (`Name`, `WPI Email`, `SSH Public Key`, `Admin (Default False)`, `Disable Account (Default False)`).
+   - Blank or unchecked boxes enable student access. Verify the applicant and SSH key before syncing. Check **Disable Account** for pending applicants and **Admin** only for trusted maintainers. Disabling overrides admin access.
+   - Check **Disable Account** when a student graduates or leaves (revokes SSH and `sudo`, cancels jobs/sessions, removes Slurm association, **preserves `/home/<user>`**).
 2. From your laptop:
    ```bash
    make sync-users   # Inspect diff carefully
    make check        # Dry-run Ansible
    make apply        # Apply to DGX Spark
    ```
+
+Review the planned roster printed by `make sync-users`, including unchanged accounts. **Pending** applicants are excluded from inventory. **Disabled** accounts are marked for deactivation. Users missing from the sheet retain their previous access by default. The totals include all four categories, including pending applicants. Live access changes only after `make apply`.
 
 ## 2. Storage Warnings (75% / 85%)
 The dashboard warns at **75%** (`/home` disk used) and flags **85%** as critical. Because local `/home` is **not automatically backed up**, remind students to clean old Hugging Face caches (`~/.cache/huggingface`) and checkpoints—and when an alumnus no longer needs local files, archive or remove their `/home/<user>` directory manually after confirming they have copied out any thesis artifacts.

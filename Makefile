@@ -6,7 +6,7 @@ help:
 	@echo ""
 	@echo "Admin workflow:"
 	@echo "  make galaxy      Install required Ansible Galaxy collections"
-	@echo "  make sync-users  Fetch approved users from GSHEET_URL into users.yml"
+	@echo "  make sync-users  Fetch roster from GSHEET_URL into users.yml"
 	@echo "  make check       Dry-run Ansible playbook (--check --diff)"
 	@echo "  make apply       Apply Ansible configuration to the DGX Spark"
 	@echo "  make test        Run local pytest suite and Ansible syntax/lint checks"

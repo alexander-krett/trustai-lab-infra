@@ -74,6 +74,30 @@ def test_parse_google_form_headers(valid_ed25519_key: str) -> None:
     assert rows[0]["admin"] is False
 
 
+@pytest.mark.parametrize(("flags", "approved", "admin"), [
+    (",", True, False),
+    ("  ,  ", True, False),
+    (",FALSE", False, False),
+    ("TRUE,", True, True),
+    ("TRUE,FALSE", False, False),
+])
+def test_form_flag_defaults(valid_ed25519_key, flags, approved, admin):
+    row, = sync_users.parse_sheet_rows(
+        "Timestamp,Name,WPI Email,SSH Public Key,Admin (True/False),Approved (True/False)\n"
+        f"12/17/2026,Jane Doe,jdoe@wpi.edu,{valid_ed25519_key},{flags}\n"
+    )
+    assert row["approved"] is approved
+    assert row["admin"] is admin
+
+
+def test_truncated_row_cannot_grant_access(valid_ed25519_key):
+    with pytest.raises(sync_users.SyncError, match="missing approval"):
+        sync_users.parse_sheet_rows(
+            "name,wpi_email,ssh_key,admin,approved\n"
+            f"Jane,jdoe@wpi.edu,{valid_ed25519_key},FALSE\n"
+        )
+
+
 def test_parse_sheet_rows_rejects_empty_missing_headers_and_bad_rows(valid_ed25519_key: str) -> None:
     # Header-only sheet
     with pytest.raises(sync_users.SyncError):
@@ -168,3 +192,62 @@ def test_write_and_reload_users_yaml(tmp_path: Path, valid_ed25519_key: str) -> 
     sync_users.write_users_yaml(out, users)
     reloaded = sync_users.load_existing_users(out)
     assert reloaded == users
+
+
+def test_roster_includes_all_access_states(capsys):
+    users = [
+        {"username": "zoe", "state": "absent", "admin": False},
+        {"username": "alex", "full_name": "Alex Lee", "admin": True},
+        {"username": "sam", "full_name": "Sam Smith", "admin": False},
+    ]
+    sheet = [users[0], users[1], {"username": "pat", "full_name": "Pat Jones"}]
+    sync_users.print_roster(users, sheet)
+    output = " ".join(capsys.readouterr().out.split())
+    assert "alex Admin Alex Lee pat Pending Pat Jones sam Student Sam Smith (missing from sheet) zoe Disabled" in output
+    assert "Total: 4 | Admin: 1 | Student: 1 | Disabled: 1 | Pending: 1" in output
+
+
+def test_sync_prints_unchanged_roster(tmp_path, valid_ed25519_key, monkeypatch, capsys):
+    csv_text = (
+        "name,wpi_email,ssh_key,approved,admin\n"
+        f"Jane Doe,jdoe@wpi.edu,{valid_ed25519_key},,\n"
+    )
+    monkeypatch.setattr(sync_users, "fetch_csv_text", lambda url: csv_text)
+    args = ["--sheet-url", "mock", "--output", str(tmp_path / "users.yml")]
+    for flags in [[], ["--dry-run"], []]:
+        assert sync_users.main(args + flags) == 0
+        output = capsys.readouterr().out
+        assert "jdoe Student Jane Doe" in " ".join(output.split())
+        assert valid_ed25519_key not in output
+        assert ("Dry run complete" in output) == bool(flags)
+    assert "No user changes detected." in output
+
+
+@pytest.mark.parametrize(("flags", "approved", "admin"), [
+    ("TRUE,FALSE", True, True),
+    ("FALSE,FALSE", True, False),
+    (",", True, False),
+    ("TRUE,", True, True),
+    ("FALSE,TRUE", False, False),
+    ("TRUE,TRUE", False, False),
+])
+def test_disable_account_form(valid_ed25519_key, flags, approved, admin):
+    row, = sync_users.parse_sheet_rows(
+        "Timestamp,Name,WPI Email,SSH Public Key,Admin (Default False),Disable Account (Default False)\n"
+        f"12/17/2026,Jane Doe,jdoe@wpi.edu,{valid_ed25519_key},{flags}\n"
+    )
+    assert row["approved"] is approved
+    assert row["admin"] is admin
+
+
+@pytest.mark.parametrize(("columns", "flags", "error"), [
+    ("admin,disable_account", "TRUE", "missing disable account"),
+    ("admin,disable_account", "FALSE,maybe", "invalid disable account"),
+    ("admin,disable_account,approved", "FALSE,TRUE,TRUE", "not both"),
+])
+def test_reject_ambiguous_access(valid_ed25519_key, columns, flags, error):
+    with pytest.raises(sync_users.SyncError, match=error):
+        sync_users.parse_sheet_rows(
+            f"name,wpi_email,ssh_key,{columns}\n"
+            f"Jane,jdoe@wpi.edu,{valid_ed25519_key},{flags}\n"
+        )

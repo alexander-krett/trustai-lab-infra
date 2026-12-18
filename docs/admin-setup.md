@@ -13,22 +13,22 @@ make galaxy
 
 ## 2. Google Sheet Setup (Student Onboarding)
 
-Create a private Google Sheet (shared only with authorized lab admins, or fed by a WPI-authenticated Google Form) with these 5 columns in order:
+Use a private Google Sheet. Limit editing to trusted lab admins. If a Google Form collects responses, keep both access checkboxes under admin control in the sheet. The sync matches headers in any order and ignores the form timestamp.
 
-| name | wpi_email | ssh_key | approved | admin |
+| Name | WPI Email | SSH Public Key | Admin (Default False) | Disable Account (Default False) |
 |---|---|---|---|---|
-| Alex Krett | akrett@wpi.edu | ssh-ed25519 AAAA... akrett@wpi.edu | TRUE | TRUE |
-| Jane Doe | jdoe@wpi.edu | ssh-ed25519 AAAA... jdoe@wpi.edu | TRUE | FALSE |
-| John Smith | jsmith@wpi.edu | ssh-ed25519 AAAA... jsmith@wpi.edu | FALSE | FALSE |
+| Alex Krett | akrett@wpi.edu | ssh-ed25519 AAAA... akrett@wpi.edu | TRUE | FALSE |
+| Jane Doe | jdoe@wpi.edu | ssh-ed25519 AAAA... jdoe@wpi.edu | FALSE | FALSE |
+| John Smith | jsmith@wpi.edu | ssh-ed25519 AAAA... jsmith@wpi.edu | FALSE | TRUE |
 
-Rules enforced by `scripts/sync_users.py`:
-- **All five columns (`name`, `wpi_email`, `ssh_key`, `approved`, `admin`) are required** and non-empty (`username` is automatically derived from the `@wpi.edu` local part).
-- **Approval is mandatory:** Only `approved = TRUE` creates/enables accounts. Flipping an existing user to `approved = FALSE` sets `state: absent`, locks their account (`/usr/sbin/nologin`), strips `sudo`, clears SSH keys, cancels pending/active Slurm jobs and active login sessions, and removes their Slurm association **without deleting `/home/<user>`**.
-- **Admin control (`admin = TRUE`):** Grants `sudo` group membership and passwordless `sudo` via `/etc/sudoers.d/lab-admins` (and revokes both immediately if changed to `FALSE`). Only grant Edit access to the sheet to trusted lab admins!
+- All five columns are required. Only the two checkboxes may be blank. Both default to false, so a new response grants student access on apply. Verify each applicant and key first. The email local part becomes the Linux username.
+- **Admin** grants membership in the sudo group and passwordless sudo via `/etc/sudoers.d/lab-admins` on apply.
+- **Disable Account** overrides Admin. Sync skips new disabled applicants and marks existing accounts `state: absent`. Applying locks those accounts, removes sudo and SSH keys, cancels jobs and login sessions, and removes Slurm associations while preserving `/home/<user>`. Check the Admin flag before reactivating an account.
+- Legacy sheets may use `Approved` instead of `Disable Account`. Blank or true means enabled. To migrate, invert the values when replacing the column. Sync rejects sheets containing both columns.
 - **Safety guards:** Empty/HTML sheet exports are rejected, non-`@wpi.edu` emails are rejected, SSH keys are validated with `ssh-keygen -lf`, system/reserved usernames are blocked, and Ansible refuses to deactivate `ansible_user` or touch pre-existing unmanaged non-admin accounts.
 - **Manual execution only:** There is no cron job; changes are only pulled and applied when you run `make sync-users` and `make apply`.
 
-**Preserve the local roster when switching admin machines.** Sync uses the previous `inventory/group_vars/all/users.yml` to identify previously approved users. A fresh checkout skips unapproved rows, so it can miss pending deactivations. Transfer the previous roster securely before syncing an existing deployment. Git ignores this file.
+**Preserve the local roster when switching admin machines.** Sync uses the previous `inventory/group_vars/all/users.yml` to identify previously managed users. A fresh checkout skips disabled rows, so it can miss pending deactivations. Transfer the previous roster securely before syncing an existing deployment. Git ignores this file.
 
 Copy `.env.example` to `.env` and set `GSHEET_URL`:
 
