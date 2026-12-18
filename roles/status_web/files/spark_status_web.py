@@ -17,6 +17,7 @@ import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 LAB_NAME = os.environ.get("LAB_NAME", "Gerych Lab")
-BIND_HOST = os.environ.get("STATUS_WEB_HOST", "127.0.0.1")
+SUBNET = os.environ.get("STATUS_WEB_SUBNET", "")
 BIND_PORT = _env_int("STATUS_WEB_PORT", 8080)
 CACHE_SECONDS = _env_int("STATUS_CACHE_SECONDS", 15)
 DISK_WARNING_PERCENT = _env_int("DISK_WARNING_PERCENT", 75)
@@ -378,9 +379,24 @@ class StatusHandler(BaseHTTPRequestHandler):
         return
 
 
+class StatusServer(ThreadingHTTPServer):
+    """Check the TCP peer before dispatching any dashboard or API request."""
+
+    def __init__(self, subnet: str, port: int) -> None:
+        self.subnet = IPv4Network(subnet) if subnet else None
+        if self.subnet is not None and self.subnet.prefixlen == 0:
+            raise ValueError("Refusing to expose status to all IPv4 addresses")
+        host = "0.0.0.0" if self.subnet else "127.0.0.1"
+        super().__init__((host, port), StatusHandler)
+
+    def verify_request(self, request, client_address: tuple[str, int]) -> bool:
+        peer = IPv4Address(client_address[0])
+        return peer.is_loopback or (self.subnet is not None and peer in self.subnet)
+
+
 def main() -> None:
-    server = ThreadingHTTPServer((BIND_HOST, BIND_PORT), StatusHandler)
-    print(f"Serving Gerych Lab DGX Spark status on http://{BIND_HOST}:{BIND_PORT}")
+    server = StatusServer(SUBNET, BIND_PORT)
+    print(f"Serving Spark status on port {BIND_PORT} for localhost and {server.subnet or 'no remote clients'}")
     server.serve_forever()
 
 

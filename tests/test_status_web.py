@@ -155,3 +155,30 @@ def test_disk_alerts_and_unavailable(monkeypatch) -> None:
 
     monkeypatch.setattr(sw.shutil, "disk_usage", inaccessible)
     assert "Total disk (/)</th><td>Unavailable" in sw.render_html({"disk": sw.get_disk_summary()})
+
+
+def test_status_subnet_access(monkeypatch):
+    # Test the admission hook without opening a listener.
+    def record_address(self, addr, handler):
+        self.server_address = addr
+
+    monkeypatch.setattr(sw.ThreadingHTTPServer, "__init__", record_address)
+    server = sw.StatusServer("192.0.2.128/255.255.255.128", 8080)
+    assert server.server_address == ("0.0.0.0", 8080)
+    assert server.verify_request(None, ("127.0.0.1", 1234))
+    assert server.verify_request(None, ("192.0.2.130", 1234))
+    assert not server.verify_request(None, ("192.0.2.126", 1234))
+    assert not server.verify_request(None, ("198.51.100.1", 1234))
+
+    local = sw.StatusServer("", 8080)
+    assert local.server_address == ("127.0.0.1", 8080)
+    assert local.verify_request(None, ("127.0.0.1", 1234))
+    assert not local.verify_request(None, ("192.0.2.130", 1234))
+
+
+def test_status_rejects_invalid_or_unrestricted_subnets():
+    import pytest
+
+    for subnet in ("0.0.0.0/0", "not-a-network", "192.0.2.42/24", "::/0"):
+        with pytest.raises(ValueError):
+            sw.StatusServer(subnet, 0)

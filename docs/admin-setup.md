@@ -42,6 +42,12 @@ cp .env.example .env
 2. **Firewall (`UFW`):** `manage_firewall` defaults to `false` in `inventory/group_vars/all/main.yml`. Before setting `manage_firewall: true`, confirm exact WPI campus and VPN CIDR ranges with IT and populate `allowed_cidrs`.
 3. **Avoid Lockout:** Always keep one working admin SSH session open while running `make apply` for the first time, and verify a second SSH login succeeds before closing the first.
 
+### Dashboard access
+
+The page and `/api/status` serve plain HTTP without a login. Anyone on the allowed network can see usernames, queue activity and per-user storage. The API also includes unscheduled GPU process names and IDs. Before applying, check the default interface with `ip -4 route` on the Spark. A campus subnet may include people outside the lab.
+
+Ansible sets `status_web_subnet` from the default IPv4 network and netmask at deployment. Override it in `inventory/group_vars/all/main.yml` with a narrower network such as `192.0.2.128/25` (example only), or set it to `""` for loopback only. Reapply after a network change. With a subnet configured, the server listens on all IPv4 interfaces and drops clients outside loopback and the configured subnet before reading HTTP requests. Any active firewall must also allow TCP 8080 from the intended clients. The dashboard setting does not grant SSH access.
+
 ## 4. Initial Deployment & Quota Initialization
 
 ```bash
@@ -58,7 +64,7 @@ After deploying (and rebooting once if quotas were newly enabled):
 1. **Idempotency:** Run `make apply` a second time and verify `changed=0` (or minimal/no unexpected changes).
 2. **GPU & Cgroup Check:** Verify `slurmd -C` and `slurmd -G` (`Name=gpu ... Count=1`), run the `examples/pytorch/train.sbatch` smoke test, and verify GPU memory allocations are reflected cleanly under unified-memory pressure (`sacct -j <id> --format=MaxRSS,AllocTRES`).
 3. **Exclusive Queue:** Have two users submit `sbatch --wrap="sleep 60"`; verify `squeue` shows only one running and the second `PD (Resources)`.
-4. **Status Dashboard (Localhost Tunnel by Default):** Forward `ssh -L 8080:127.0.0.1:8080 <user>@<spark-ip>` and open `http://127.0.0.1:8080` to verify GPU, queue, memory, and per-user/total disk usage (`75%` warning / `85%` critical) display cleanly without `sudo`.
+4. **Status dashboard** — Check `http://<spark-ip>:8080/` and `/api/status` from the allowed subnet. Verify neither returns data from another network without a tunnel. For SSH access, forward `ssh -L 8080:127.0.0.1:8080 <user>@<spark-ip>` and open `http://127.0.0.1:8080` to verify GPU, queue, memory, and per-user/total disk usage (`75%` warning / `85%` critical) display cleanly without `sudo`.
 5. **Reboot Recovery:** `sudo reboot` the Spark and verify `slurmctld`, `slurmd`, `slurmdbd`, `mariadb`, quotas, `spark-quota-report.timer`, and `spark-status-web` recover automatically.
 
 See also [recovery.md](recovery.md), [maintenance.md](maintenance.md), and [handoff.md](handoff.md).

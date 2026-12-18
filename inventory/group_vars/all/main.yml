@@ -33,8 +33,9 @@ shared_dir_path: "/srv/gerych/shared"
 
 # Read-only web status dashboard
 status_web_port: 8080
-# Default to localhost (SSH tunnel) until WPI campus/VPN CIDRs and UFW are verified.
-status_web_bind_host: "127.0.0.1"
+# Allow the Spark's directly connected IPv4 subnet. Set to "" for localhost only.
+# Override with a specific network CIDR if the default route uses another interface.
+status_web_subnet: "{{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['netmask'] }}"
 status_web_cache_seconds: 15
 
 # Network & SSH hardening
