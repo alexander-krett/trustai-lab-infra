@@ -123,3 +123,35 @@ def test_status_cache_ttl() -> None:
     assert cache.get(fake_collector)["calls"] == 1
     time.sleep(1.05)
     assert cache.get(fake_collector)["calls"] == 2
+
+
+def test_disk_summary_uses_root_and_matches_df(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    def disk_usage(path):
+        assert path == "/"
+        return SimpleNamespace(total=3789 << 30, used=44 << 30, free=3584 << 30)
+
+    monkeypatch.setattr(sw.shutil, "disk_usage", disk_usage)
+    disk = sw.get_disk_summary()
+    assert disk["used_pct"] == 2
+    page = sw.render_html({"disk": disk})
+    assert "Total disk (/)" in page
+    assert "2% (44 GiB / 3.7 TiB)" in page
+
+
+def test_disk_alerts_and_unavailable(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    for used, warning, critical in [(74, False, False), (75, True, False), (85, True, True)]:
+        usage = SimpleNamespace(total=110, used=used, free=100 - used)
+        monkeypatch.setattr(sw.shutil, "disk_usage", lambda path: usage)
+        disk = sw.get_disk_summary()
+        assert disk["warning"] is warning
+        assert disk["critical"] is critical
+
+    def inaccessible(path):
+        raise OSError
+
+    monkeypatch.setattr(sw.shutil, "disk_usage", inaccessible)
+    assert "Total disk (/)</th><td>Unavailable" in sw.render_html({"disk": sw.get_disk_summary()})

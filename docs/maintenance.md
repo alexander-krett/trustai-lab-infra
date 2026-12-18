@@ -14,6 +14,8 @@
 Review the planned roster printed by `make sync-users`, including unchanged accounts. **Pending** applicants are excluded from inventory. **Disabled** accounts are marked for deactivation. Users missing from the sheet retain their previous access by default. The totals include all four categories, including pending applicants. Live access changes only after `make apply`.
 
 ## 2. Storage Warnings (75% / 85%)
+The dashboard measures the root filesystem because it also holds `/home` on this Spark. Check with `df -h / /home`. The web service keeps `ProtectHome=yes`, so it cannot measure `/home` directly. If student homes move to a separate filesystem, update the storage monitor before relying on these alerts. Per-user quotas come from the separate quota report.
+
 The dashboard warns at **75%** (`/home` disk used) and flags **85%** as critical. Because local `/home` is **not automatically backed up**, remind students to clean old Hugging Face caches (`~/.cache/huggingface`) and checkpoints—and when an alumnus no longer needs local files, archive or remove their `/home/<user>` directory manually after confirming they have copied out any thesis artifacts.
 
 ## 3. Safe NVIDIA OS & Driver Updates

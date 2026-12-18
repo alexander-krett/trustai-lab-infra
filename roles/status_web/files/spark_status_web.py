@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -33,7 +34,6 @@ BIND_PORT = _env_int("STATUS_WEB_PORT", 8080)
 CACHE_SECONDS = _env_int("STATUS_CACHE_SECONDS", 15)
 DISK_WARNING_PERCENT = _env_int("DISK_WARNING_PERCENT", 75)
 DISK_CRITICAL_PERCENT = _env_int("DISK_CRITICAL_PERCENT", 85)
-HOME_PATH = os.environ.get("HOME_PATH", "/home")
 QUOTA_REPORT_PATH = Path(os.environ.get("QUOTA_REPORT_PATH", "/run/spark-status/quotas.json"))
 
 
@@ -137,14 +137,19 @@ def get_unscheduled_gpu_processes() -> list[dict[str, str]]:
     return flagged
 
 
-def get_disk_summary(path: str = HOME_PATH) -> dict[str, Any]:
+def get_disk_summary() -> dict[str, Any]:
+    # Spark stores /home on /. ProtectHome=yes masks /home inside this service.
     try:
-        usage = shutil.disk_usage(path)
-        total_gb = round(usage.total / (1024**3), 1)
-        used_gb = round(usage.used / (1024**3), 1)
-        used_pct = int(round((usage.used / usage.total) * 100)) if usage.total > 0 else 0
+        usage = shutil.disk_usage("/")
     except OSError:
-        total_gb, used_gb, used_pct = 0.0, 0.0, 0
+        return {}
+    capacity = usage.used + usage.free
+    if not capacity:
+        return {}
+    # Match df: exclude reserved blocks from available space and round up.
+    used_pct = math.ceil(100 * usage.used / capacity)
+    total_gb = round(usage.total / (1024**3), 1)
+    used_gb = round(usage.used / (1024**3), 1)
     return {
         "used_gb": used_gb,
         "total_gb": total_gb,
@@ -193,6 +198,10 @@ def render_bar(pct: int | None, width: int = 20) -> str:
     return ("#" * filled) + ("." * (width - filled)) + f"  {clamped}%"
 
 
+def format_disk_size(gib: float) -> str:
+    return f"{gib / 1024:.1f} TiB" if gib >= 1024 else f"{gib:g} GiB"
+
+
 def render_html(status: dict[str, Any]) -> str:
     e = html.escape
     slurm_ok = status.get("slurm_ok", True)
@@ -218,16 +227,18 @@ def render_html(status: dict[str, Any]) -> str:
     warnings_html = ""
     if not slurm_ok:
         warnings_html += '<div class="warn">Scheduler query failed (`squeue` unreachable) — GPU state unknown.</div>'
+    disk_str = "Unavailable"
+    if disk:
+        sizes = f'{format_disk_size(disk["used_gb"])} / {format_disk_size(disk["total_gb"])}'
+        disk_str = f'{render_bar(disk["used_pct"])} ({sizes})'
     if disk.get("critical"):
         warnings_html += (
-            f'<div class="warn">CRITICAL: Disk usage at {e(str(disk["used_gb"]))} / '
-            f'{e(str(disk["total_gb"]))} GB ({e(str(disk["used_pct"]))}% &ge; {DISK_CRITICAL_PERCENT}%) — '
+            f'<div class="warn">CRITICAL: Disk usage at {sizes} ({e(str(disk["used_pct"]))}% &ge; {DISK_CRITICAL_PERCENT}%) — '
             f'clean up old Hugging Face caches/checkpoints or archive alumni files.</div>'
         )
     elif disk.get("warning"):
         warnings_html += (
-            f'<div class="notice">Storage warning: Disk usage at {e(str(disk["used_gb"]))} / '
-            f'{e(str(disk["total_gb"]))} GB ({e(str(disk["used_pct"]))}% &ge; {DISK_WARNING_PERCENT}%).</div>'
+            f'<div class="notice">Storage warning: Disk usage at {sizes} ({e(str(disk["used_pct"]))}% &ge; {DISK_WARNING_PERCENT}%).</div>'
         )
     if unscheduled:
         procs = ", ".join(f'{e(p["name"])} (PID {e(p["pid"])})' for p in unscheduled)
@@ -264,7 +275,6 @@ def render_html(status: dict[str, Any]) -> str:
 
     temp_str = f"{gpu_temp}°C" if gpu_temp is not None else "n/a"
     mem_str = f'{render_bar(mem.get("used_pct"))} ({mem.get("used_gb", 0)} / {mem.get("total_gb", 0)} GB)'
-    disk_str = f'{render_bar(disk.get("used_pct"))} ({disk.get("used_gb", 0)} / {disk.get("total_gb", 0)} GB)'
 
     return f"""<!doctype html>
 <html lang="en">
@@ -300,7 +310,7 @@ def render_html(status: dict[str, Any]) -> str:
     <tr><th>GPU utilization</th><td>{e(render_bar(gpu_util))}</td></tr>
     <tr><th>Unified memory</th><td>{e(mem_str)}</td></tr>
     <tr><th>Temperature</th><td>{e(temp_str)}</td></tr>
-    <tr><th>Total disk (/home)</th><td>{e(disk_str)}</td></tr>
+    <tr><th>Total disk (/)</th><td>{e(disk_str)}</td></tr>
   </table>
 
   <h2>Queue</h2>
