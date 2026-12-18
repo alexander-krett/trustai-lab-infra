@@ -5,14 +5,19 @@ set -euo pipefail
 TIME="{{ slurm_interactive_default_time }}"
 
 usage() {
-  echo "Usage: spark-interactive [--time HH:MM:SS]"
+  echo "Usage: ${0##*/} [-t HH:MM:SS | --time HH:MM:SS]"
   echo "Requests an exclusive interactive GPU shell (default {{ slurm_interactive_default_time }}, max {{ slurm_interactive_max_time }})."
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --time|-t)
-      TIME="${2:-}"
+      if [[ -z "${2:-}" || "$2" == -* ]]; then
+        echo "Missing time after $1" >&2
+        usage >&2
+        exit 1
+      fi
+      TIME="$2"
       shift 2
       ;;
     -h|--help)

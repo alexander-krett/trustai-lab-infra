@@ -292,3 +292,12 @@
     owner: root
     group: root
     mode: "0755"
+
+- name: Install Turing-compatible command names
+  ansible.builtin.file:
+    src: "/usr/local/bin/{{ item.target }}"
+    dest: "/usr/local/bin/{{ item.name }}"
+    state: link
+  loop:
+    - { name: idle_gpus, target: spark-status }
+    - { name: sinteractive, target: spark-interactive }

@@ -66,6 +66,20 @@ See also [recovery.md](recovery.md), [maintenance.md](maintenance.md), and [hand
 ## 5. Design Notes for Future Maintainers
 
 - **Why soft GPU guardrails on login shells instead of `systemd` `DeviceAllow`?**
-  `systemd`'s `DevicePolicy=strict` is allowlist-only (no `DeviceDeny`) and fragile across kernel updates, while `NVreg_DeviceFileMode` alters vendor driver module parameters. Instead, `/etc/profile.d/99-gerych-lab.sh` sets `CUDA_VISIBLE_DEVICES=""` in non-Slurm login shells, `user.slice` caps all logged-in users combined (`14G` high / `16G` max), `user-.slice` caps each individual user (`2G` high / `3G` max RAM, `200%` CPU), and `spark-status` / the web dashboard highlight any unscheduled GPU processes running outside Slurm.
+  `systemd`'s `DevicePolicy=strict` is allowlist-only (no `DeviceDeny`) and fragile across kernel updates, while `NVreg_DeviceFileMode` alters vendor driver module parameters. Instead, `/etc/profile.d/99-gerych-lab.sh` sets `CUDA_VISIBLE_DEVICES=""` in non-Slurm login shells, `user.slice` caps all logged-in users combined (`14G` high / `16G` max), `user-.slice` caps each individual user (`2G` high / `3G` max RAM, `200%` CPU), and `idle_gpus` and the web dashboard highlight any unscheduled GPU processes running outside Slurm.
 - **Vendor OS services:** The playbook inspects running `nvidia*` / `dgx*` units during preflight and leaves them alone unless `disable_dgx_dashboard_services: true` is explicitly set.
 - **Backups & Restricted Data:** The DGX Spark is a compute server, not archival storage. Local `/home` directories are not backed up automatically, and private `0700` directories do not by themselves satisfy WPI IRB/HIPAA/DUA storage approvals—follow WPI protocol requirements for clinical or restricted datasets.
+
+## Verify student commands after deployment
+
+In a fresh student SSH session, check that the login banner mentions `idle_gpus` and `sinteractive`. Run:
+
+```bash
+command -v idle_gpus sinteractive spark-status spark-interactive
+sinteractive --help
+spark-interactive --help
+idle_gpus
+spark-status
+```
+
+All four commands should resolve under `/usr/local/bin`. Check that each help message uses its invoked name. Compare the free count with `sinfo -p spark` and `squeue`. Only `idle_gpus` includes the GPU table. When no job is running, verify the dashboard points students to `idle_gpus`, `sinteractive` and `sbatch`.

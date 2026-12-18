@@ -32,5 +32,5 @@ The dashboard warns at **75%** (`/home` disk used) and flags **85%** as critical
    ```bash
    sudo slurmd -G
    sudo scontrol update nodename=$(hostname) state=RESUME
-   spark-status
+   idle_gpus
    ```

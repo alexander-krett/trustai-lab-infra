@@ -2,17 +2,36 @@
 
 Welcome to the lab's **NVIDIA DGX Spark** (ARM64, 128 GB unified CPU+GPU memory, 1x Blackwell GB10 GPU).
 
-Because all 128 GB of memory and the GPU are shared across the lab, **only one Slurm job runs at a time**. Follow these five commands and you'll be productive in minutes.
+Because all 128 GB of memory and the GPU are shared across the lab, **only one Slurm job runs at a time**.
 
-## The 5 Commands You Need
+## Quick Start
 
 ```bash
-spark-status          # Check if the GPU is free, who is using it, queue, and your disk quota
-spark-interactive     # Start an interactive GPU shell (2h default, 4h max, higher priority)
-sbatch train.sbatch   # Submit an unattended batch job (6h default, 24h max)
-squeue                # View the current running job and pending queue
-scancel <job_id>      # Cancel one of your jobs
+idle_gpus                  # Check GPU availability and the queue
+sinteractive               # Request an interactive GPU shell
+sinteractive -t 01:00:00   # Alternative request for one hour
+sbatch train.sbatch        # Submit a batch job
+squeue --me                # Check your jobs
+squeue                     # Check the lab queue
+scancel 123                # Cancel your job (replace 123 with its ID)
+sacct                      # Review job history
 ```
+
+Run these commands as needed from your SSH login shell. After requesting an interactive session, wait for the shell prompt before running GPU code. Type `exit` when finished to release the GPU.
+
+## Coming from Turing?
+
+The [Turing job guide](https://docs.turing.wpi.edu/getting-started/how_to_run/) and [Slurm guide](https://docs.turing.wpi.edu/getting-started/slurm_guide/) cover the same basic workflow. The Spark has its own versions of `idle_gpus` and `sinteractive`.
+
+| Feature | Turing | Lab Spark |
+|---|---|---|
+| GPU resources | Multiple nodes and GPU models | One exclusive Blackwell GB10 |
+| Availability | `idle_gpus` shows counts by model | `idle_gpus` shows 0 or 1 free, plus queue and quota details |
+| Interactive shell | `sinteractive` | `sinteractive` requests the GPU automatically (2h default, 24h max) |
+| Batch jobs | Choose a partition and resources | Default `spark` partition, request `--gres=gpu:1` (12h default, 72h max) |
+| Architecture | Check the assigned node | ARM64, use compatible packages |
+
+Use the lab's batch template when moving a project here. Leave out Turing account names, partitions and GPU models. A free count is a snapshot. Slurm decides when your job starts. If availability is `UNKNOWN`, check again before starting work.
 
 ## 1. Getting Access
 
@@ -37,11 +56,11 @@ Copy the starter template from this repo (`examples/pytorch/`) or run:
 ```bash
 cd ~/my-project
 uv sync
-spark-interactive
+sinteractive
 uv run test_gpu.py
 ```
 
-When running `spark-interactive`, you get an exclusive GPU shell for 2 hours (pass `--time 04:00:00` for up to 4 hours). Remember to `exit` when done so the next student in the queue can start!
+When running `sinteractive`, you get an exclusive GPU shell for 2 hours (pass `--time 24:00:00` for up to 24 hours). Remember to `exit` when done so the next student in the queue can start!
 
 ## 3. Submitting Batch Experiments (`sbatch`)
 
@@ -51,16 +70,16 @@ Edit files freely over SSH or **VS Code Remote-SSH** (even while someone else is
 sbatch train.sbatch
 ```
 
-See `examples/pytorch/train.sbatch` for a working template.
+The example `examples/pytorch/train.sbatch` requests 15 minutes explicitly. The 12-hour default applies when you omit `--time` from both the script and command line.
 
 ### Lab Scheduling Conventions (Be a Good Neighbor)
-Interactive priority (`spark-interactive`) determines who goes next, **without interrupting running jobs**:
+Interactive priority (`sinteractive`) determines who goes next, **without interrupting running jobs**:
 
 | Job type | Suggested policy |
 |---|---|
-| Interactive debugging (`spark-interactive`) | **2h default, 4h max** (please don't abuse `--qos=interactive` in `sbatch`) |
-| Regular training (`sbatch`) | **6h default, ~12h target** during lab work hours |
-| Long training (`sbatch`) | Up to **24h max**, preferably overnight or weekends |
+| Interactive debugging (`sinteractive`) | **2h default, 24h max** (please don't abuse `--qos=interactive` in `sbatch`) |
+| Regular training (`sbatch`) | **12h default**. Request less time for shorter runs. |
+| Long training (`sbatch`) | Up to **72h** with `sbatch --time=3-00:00:00 train.sbatch`. Coordinate multi-day runs with the lab. |
 
 Fair-share accounting adjusts queue priority based on recent usage so everyone gets fair GPU access.
 

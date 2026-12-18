@@ -9,8 +9,26 @@ import sys
 
 
 def run_cmd(cmd: list[str]) -> tuple[int, str]:
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
     return proc.returncode, proc.stdout.strip()
+
+
+def gpu_availability(run_rc: int, running: str) -> tuple[str, str]:
+    """Only an idle, schedulable Spark can accept another exclusive job."""
+    if run_rc:
+        return "UNKNOWN", "UNKNOWN (Slurm query failed)"
+    if running:
+        return "0", "BUSY"
+    rc, state = run_cmd(["sinfo", "-h", "-N", "-p", "spark", "-o", "%a|%T"])
+    partition, _, node = state.lower().partition("|")
+    if rc or not partition or not node or node.startswith(("unknown", "unk")):
+        return "UNKNOWN", "UNKNOWN (Slurm node state unavailable)"
+    if partition == "up" and node == "idle":
+        return "1", "AVAILABLE"
+    return "0", f"UNAVAILABLE (partition {partition}, node {node})"
 
 
 def read_mem_summary() -> str:
@@ -57,7 +75,16 @@ def main() -> int:
     run_rc, running = run_cmd(["squeue", "-h", "-t", "R", "-o", "%u|%M|%L|%q"])
     pend_rc, pending = run_cmd(["squeue", "-h", "-t", "PD", "-o", "%i|%u|%q|%l|%r"])
 
-    if run_rc != 0:
+    if os.path.basename(sys.argv[0]) == "idle_gpus":
+        free, state = gpu_availability(run_rc, running)
+        print(f"{'GPU':<20} {'Total':>5} {'Free':>7}")
+        print(f"{'Blackwell GB10':<20} {1:>5} {free:>7}\n")
+        print(f"GPU State      : {state}")
+        if run_rc == 0 and running:
+            user, elapsed, left, qos = running.splitlines()[0].split("|", 3)
+            print(f"Current User   : {user} (qos={qos})")
+            print(f"Time Remaining : {left} ({elapsed} elapsed)")
+    elif run_rc != 0:
         print("GPU State      : UNKNOWN (Slurm query failed)")
     elif running:
         user, elapsed, left, qos = running.splitlines()[0].split("|", 3)

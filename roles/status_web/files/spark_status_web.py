@@ -253,7 +253,7 @@ def render_html(status: dict[str, Any]) -> str:
             f'<tr><th>Time remaining</th><td>{e(running["remaining"])}</td></tr>'
         )
     else:
-        active_rows = '<tr><th>Current user</th><td>None — ready for `spark-interactive` or `sbatch`</td></tr>'
+        active_rows = '<tr><th>Current user</th><td>None — check <code>idle_gpus</code> before running <code>sinteractive</code> or <code>sbatch</code></td></tr>'
 
     if not slurm_ok:
         queue_rows = '<tr><td colspan="3" class="muted">Queue unavailable</td></tr>'

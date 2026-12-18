@@ -9,7 +9,12 @@ if [ -z "${SLURM_JOB_ID:-}" ] && [ "${USER:-}" != "root" ]; then
     export CUDA_VISIBLE_DEVICES=""
     case "$-" in
         *i*)
-            echo "[{{ lab_name }} Spark] Login shell (GPU hidden). Use 'spark-interactive' or 'sbatch' to run on the GPU, and 'spark-status' to check availability."
+            echo "[{{ lab_name }} Spark] Login shell (GPU hidden)."
+            echo
+            echo "  idle_gpus       Check GPU availability"
+            echo "  sinteractive    Start an interactive GPU session"
+            echo "  sbatch          Submit a batch job"
+            echo "  squeue --me     View your jobs"
             ;;
     esac
 fi

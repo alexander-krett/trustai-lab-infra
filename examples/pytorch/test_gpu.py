@@ -11,7 +11,7 @@ def main() -> int:
 
     if not torch.cuda.is_available():
         print(
-            "ERROR: No CUDA device visible. Are you inside `spark-interactive` or `sbatch`?",
+            "ERROR: No CUDA device visible. Are you inside `sinteractive` or `sbatch`?",
             file=sys.stderr,
         )
         return 1
