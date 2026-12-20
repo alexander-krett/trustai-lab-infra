@@ -9,12 +9,36 @@ if [ -z "${SLURM_JOB_ID:-}" ] && [ "${USER:-}" != "root" ]; then
     export CUDA_VISIBLE_DEVICES=""
     case "$-" in
         *i*)
-            echo "[{{ lab_name }} Spark] Login shell (GPU hidden)."
-            echo
-            echo "  idle_gpus       Check GPU availability"
-            echo "  sinteractive    Start an interactive GPU session"
-            echo "  sbatch          Submit a batch job"
-            echo "  squeue --me     View your jobs"
+            cat <<'BANNER'
+
+   ____  ____  ___    ____  __ __
+  / __/ / __ \/ _ |  / __ \/ //_/    {{ lab_name }}  /  WPI
+ _\ \  / /_/ / __ | / _, _/ ,<       NVIDIA DGX Spark
+/___/ / .___/_/ |_|/_/ |_/_/|_|      ARM64  /  1 GPU  /  128 GB unified
+     /_/
+
+BANNER
+            # Count each account once, even with multiple terminals open.
+            if lab_sessions=$(who 2>/dev/null); then
+                printf '%s\n' "$lab_sessions" | awk '
+                    NF && !seen[$1]++ { count++ }
+                    END { printf "  Logged-in users: %d    Run who for session details.\n", count }
+                '
+            fi
+            unset lab_sessions
+            cat <<'GUIDE'
+
+  Login shell (GPU hidden)  |  {{ login_slice_memory_max }} memory limit per user
+  Use Slurm for GPU and heavy CPU or memory work. One job runs at a time.
+
+  idle_gpus                 Check GPU availability, queue and disk quota
+  sinteractive -t 00:15:00  Request a 15-minute GPU shell
+  sbatch train.sbatch       Submit a batch job from your project
+  squeue --me               List your jobs
+
+  Type exit when done with a GPU shell so the next job can start.
+
+GUIDE
             ;;
     esac
 fi
