@@ -190,6 +190,9 @@ def test_write_and_reload_users_yaml(tmp_path: Path, valid_ed25519_key: str) -> 
         }
     ]
     sync_users.write_users_yaml(out, users)
+    output = out.read_text(encoding="utf-8")
+    assert "\nlab_users:\n  - username:" in output
+    assert "\n    ssh_keys:\n      - " in output
     reloaded = sync_users.load_existing_users(out)
     assert reloaded == users
 
