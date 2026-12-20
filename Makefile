@@ -28,11 +28,44 @@ require-users:
 		exit 1; \
 	fi
 
+define RUN_ANSIBLE
+	@if [ -f .env ]; then . ./.env || exit 1; fi; \
+	if [ -z "$$ANSIBLE_USER" ]; then \
+		echo "Error: ANSIBLE_USER is not set. Copy .env.example to .env and set ANSIBLE_USER." >&2; \
+		exit 1; \
+	fi; \
+	ansible_args=(-e "ansible_user=$$ANSIBLE_USER"); \
+	ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10); \
+	if [ -n "$$ANSIBLE_SSH_COMMON_ARGS" ]; then \
+		ansible_args+=("--ssh-common-args=$$ANSIBLE_SSH_COMMON_ARGS"); \
+		read -r -a common_ssh_args <<< "$$ANSIBLE_SSH_COMMON_ARGS"; \
+		ssh_opts+=("$${common_ssh_args[@]}"); \
+	fi; \
+	if [ -n "$$ANSIBLE_SSH_KEY" ]; then \
+		key_path="$${ANSIBLE_SSH_KEY/#\~/$$HOME}"; \
+		ansible_args+=(-e "ansible_ssh_private_key_file=$$key_path"); \
+		ssh_opts+=(-i "$$key_path"); \
+	fi; \
+	spark_host=$$(awk '/ansible_host:/ {print $$2; exit}' inventory/hosts.yml); \
+	if [ -n "$$spark_host" ]; then \
+		if ssh "$${ssh_opts[@]}" "$$ANSIBLE_USER@$$spark_host" "sudo -n true" >/dev/null 2>&1; then \
+			:; \
+		else \
+			rc=$$?; \
+			if [ "$$rc" -eq 1 ]; then \
+				echo "Passwordless sudo not enabled for $$ANSIBLE_USER; prompting for sudo password..."; \
+				ansible_args+=(--ask-become-pass); \
+			fi; \
+		fi; \
+	fi; \
+	ansible-playbook playbooks/site.yml "$${ansible_args[@]}" $(1)
+endef
+
 check: require-users
-	ansible-playbook playbooks/site.yml --check --diff
+	$(call RUN_ANSIBLE,--check --diff)
 
 apply: require-users
-	ansible-playbook playbooks/site.yml --diff
+	$(call RUN_ANSIBLE,--diff)
 
 test:
 	uv run pytest tests/ -v

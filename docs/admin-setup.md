@@ -30,11 +30,13 @@ Use a private Google Sheet. Limit editing to trusted lab admins. If a Google For
 
 **Preserve the local roster when switching admin machines.** Sync uses the previous `inventory/group_vars/all/users.yml` to identify previously managed users. A fresh checkout skips disabled rows, so it can miss pending deactivations. Transfer the previous roster securely before syncing an existing deployment. Git ignores this file.
 
-Copy `.env.example` to `.env` and set `GSHEET_URL`:
+Copy `.env.example` to `.env` and set `GSHEET_URL` (for `make sync-users`) and `ANSIBLE_USER` (for `make check` / `make apply`). You can optionally set `ANSIBLE_SSH_KEY` if you use a non-default SSH private key:
 
 ```bash
 cp .env.example .env
 ```
+
+`make check` and `make apply` automatically check whether `ANSIBLE_USER` has passwordless `sudo` on the DGX Spark and pass `--ask-become-pass` to prompt for a sudo password when needed.
 
 ## 3. Network, SSH, and Firewall Safety
 

@@ -13,7 +13,7 @@ Written so a new graduate student inheriting the DGX Spark can take over in an a
 2. **Transfer access** to:
    - This Git repository (`gerych-lab-infra`)
    - The lab onboarding Google Sheet (admin edit access)
-   - `inventory/hosts.yml` and `.env` (`GSHEET_URL`)
+   - `inventory/hosts.yml` and `.env` (`GSHEET_URL`; each admin sets their own `ANSIBLE_USER` and optional `ANSIBLE_SSH_KEY`)
 3. **Verify the incoming admin can run** from their laptop:
    ```bash
    uv sync
