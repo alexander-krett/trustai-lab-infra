@@ -74,6 +74,13 @@ class SyncError(Exception):
     """Raised when the sheet export or its contents fail validation."""
 
 
+class IndentedSafeDumper(yaml.SafeDumper):
+    """Indent block sequences beneath their mapping keys."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+        super().increase_indent(flow, indentless=False)
+
+
 def normalize_sheet_url(url: str) -> str:
     """Convert a Google Sheets /edit URL into a CSV export URL."""
     url = url.strip()
@@ -434,7 +441,9 @@ def write_users_yaml(path: Path, users: list[dict[str, Any]]) -> None:
         "# Managed by scripts/sync_users.py (run `make sync-users`).\n"
         "# Do not store raw passwords here; SSH public keys only.\n"
     )
-    payload = yaml.safe_dump({"lab_users": users}, sort_keys=False, default_flow_style=False)
+    payload = yaml.dump(
+        {"lab_users": users}, Dumper=IndentedSafeDumper, sort_keys=False, default_flow_style=False
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(header + payload, encoding="utf-8")
 
