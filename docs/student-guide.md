@@ -45,7 +45,7 @@ Use the lab's batch template when moving a project here. Leave out Turing accoun
    ```bash
    ssh <username>@<spark-ip-or-hostname>
    ```
-4. On the Spark’s IPv4 subnet, open [the status dashboard](http://dgx-spark.example.invalid:8080/). From another network, run `ssh -L 8080:127.0.0.1:8080 <username>@<spark-ip-or-hostname>` and open `http://127.0.0.1:8080`.
+4. On the Spark’s IPv4 subnet, open `http://<spark-ip-or-hostname>:8080/` using the address provided by your lab admin. From another network, run `ssh -L 8080:127.0.0.1:8080 <username>@<spark-ip-or-hostname>` and open `http://127.0.0.1:8080`.
 
 ## 2. Setting Up Python & PyTorch (`uv`)
 

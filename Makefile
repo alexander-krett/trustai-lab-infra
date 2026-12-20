@@ -30,6 +30,10 @@ require-users:
 
 define RUN_ANSIBLE
 	@if [ -f .env ]; then . ./.env || exit 1; fi; \
+	if [ -z "$$SPARK_HOST" ] || [ "$$SPARK_HOST" = REPLACE_WITH_SPARK_HOST ]; then \
+		echo "Error: Set SPARK_HOST in .env to the DGX Spark hostname or IP address." >&2; \
+		exit 1; \
+	fi; \
 	if [ -z "$$ANSIBLE_USER" ]; then \
 		echo "Error: ANSIBLE_USER is not set. Copy .env.example to .env and set ANSIBLE_USER." >&2; \
 		exit 1; \
@@ -46,18 +50,16 @@ define RUN_ANSIBLE
 		ansible_args+=(-e "ansible_ssh_private_key_file=$$key_path"); \
 		ssh_opts+=(-i "$$key_path"); \
 	fi; \
-	spark_host=$$(awk '/ansible_host:/ {print $$2; exit}' inventory/hosts.yml); \
-	if [ -n "$$spark_host" ]; then \
-		if ssh "$${ssh_opts[@]}" "$$ANSIBLE_USER@$$spark_host" "sudo -n true" >/dev/null 2>&1; then \
-			:; \
-		else \
-			rc=$$?; \
-			if [ "$$rc" -eq 1 ]; then \
-				echo "Passwordless sudo not enabled for $$ANSIBLE_USER; prompting for sudo password..."; \
-				ansible_args+=(--ask-become-pass); \
-			fi; \
+	if ssh "$${ssh_opts[@]}" "$$ANSIBLE_USER@$$SPARK_HOST" "sudo -n true" >/dev/null 2>&1; then \
+		:; \
+	else \
+		rc=$$?; \
+		if [ "$$rc" -eq 1 ]; then \
+			echo "Passwordless sudo not enabled for $$ANSIBLE_USER; prompting for sudo password..."; \
+			ansible_args+=(--ask-become-pass); \
 		fi; \
 	fi; \
+	export SPARK_HOST; \
 	ansible-playbook playbooks/site.yml "$${ansible_args[@]}" $(1)
 endef
 

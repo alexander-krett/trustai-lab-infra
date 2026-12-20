@@ -17,7 +17,7 @@ Students can use the familiar WPI Turing commands `idle_gpus` and `sinteractive`
 
 ```bash
 cp .env.example .env
-# Edit .env with your Google Sheet URL and Spark SSH username (ANSIBLE_USER)
+# Edit .env with your Google Sheet URL, SPARK_HOST, and ANSIBLE_USER
 
 uv sync
 ansible-galaxy collection install -r requirements.yml

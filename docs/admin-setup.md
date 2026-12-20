@@ -30,7 +30,7 @@ Use a private Google Sheet. Limit editing to trusted lab admins. If a Google For
 
 **Preserve the local roster when switching admin machines.** Sync uses the previous `inventory/group_vars/all/users.yml` to identify previously managed users. A fresh checkout skips disabled rows, so it can miss pending deactivations. Transfer the previous roster securely before syncing an existing deployment. Git ignores this file.
 
-Copy `.env.example` to `.env` and set `GSHEET_URL` (for `make sync-users`) and `ANSIBLE_USER` (for `make check` / `make apply`). You can optionally set `ANSIBLE_SSH_KEY` if you use a non-default SSH private key:
+Copy `.env.example` to `.env` and set `GSHEET_URL` for `make sync-users`. Set `SPARK_HOST` to the Spark DNS hostname or IP address and `ANSIBLE_USER` to your SSH username for `make check` and `make apply`. Set `ANSIBLE_SSH_KEY` if you use a non-default SSH private key.
 
 ```bash
 cp .env.example .env
@@ -40,7 +40,7 @@ cp .env.example .env
 
 ## 3. Network, SSH, and Firewall Safety
 
-1. **Use Wired Ethernet:** Plug the DGX Spark's 10GbE port into the lab jack and ask WPI IT for a static DHCP reservation / DNS name, then update `inventory/hosts.yml`.
+1. **Use Wired Ethernet:** Plug the DGX Spark's 10GbE port into the lab jack and ask WPI IT for a static DHCP reservation or DNS name, then update `SPARK_HOST` in `.env`.
 2. **Firewall (`UFW`):** `manage_firewall` defaults to `false` in `inventory/group_vars/all/main.yml`. Before setting `manage_firewall: true`, confirm exact WPI campus and VPN CIDR ranges with IT and populate `allowed_cidrs`.
 3. **Avoid Lockout:** Always keep one working admin SSH session open while running `make apply` for the first time, and verify a second SSH login succeeds before closing the first.
 

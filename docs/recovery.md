@@ -32,7 +32,7 @@ Also back up `/etc/slurm/.slurmdbd_pw` and `/etc/munge/munge.key` securely if mi
 ## 3. Restoring After a Full OS Reinstall
 1. Reinstall NVIDIA DGX OS 7.x (`aarch64` Ubuntu) on the Spark and ensure one admin user has SSH + `sudo` access.
 2. Restore any archived `/home/<user>` directories if desired (keeping `0700` ownership).
-3. Update `inventory/hosts.yml` with the Spark IP/hostname.
+3. Update `SPARK_HOST` in `.env` with the Spark hostname or IP address.
 4. From your laptop, run:
    ```bash
    make sync-users
