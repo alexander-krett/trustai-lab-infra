@@ -1,5 +1,5 @@
 ---
-- name: Provision Gerych Lab DGX Spark
+- name: Provision Trustworthy AI Lab DGX Spark
   hosts: dgx_spark
   become: true
 

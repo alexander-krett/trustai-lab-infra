@@ -1,6 +1,6 @@
-# Gerych Lab DGX Spark
+# Trustworthy AI Lab DGX Spark
 
-The Gerych Lab uses a shared NVIDIA DGX Spark at WPI for GPU experiments. It has one Blackwell GB10 GPU, an ARM64 CPU and 128 GB of unified CPU and GPU memory. Slurm runs one job at a time, so GPU work and other compute-heavy tasks go through the queue.
+The Trustworthy AI Lab uses a shared NVIDIA DGX Spark at WPI for GPU experiments. It has one Blackwell GB10 GPU, an ARM64 CPU and 128 GB of unified CPU and GPU memory. Slurm runs one job at a time, so GPU work and other compute-heavy tasks go through the queue.
 
 ## Use the Spark
 

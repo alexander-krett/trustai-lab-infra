@@ -1,7 +1,7 @@
 [project]
 name = "gerych-lab-infra"
 version = "0.1.0"
-description = "Infrastructure as code for the Gerych Lab NVIDIA DGX Spark at WPI"
+description = "Infrastructure as code for the Trustworthy AI Lab NVIDIA DGX Spark at WPI"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

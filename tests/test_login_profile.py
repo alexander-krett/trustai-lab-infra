@@ -36,7 +36,7 @@ def run_profile(profile, interactive=True, job_id="", user="student", sessions="
 def test_login_message(profile):
     output = run_profile(profile, sessions="alex pts/0\nalex pts/1\nsam pts/2\n")
     assert "Logged-in users: 2" in output
-    assert "Gerych Lab" in output
+    assert "Trustworthy AI Lab" in output
     assert "sinteractive -t 00:15:00" in output
     assert max(map(len, output.splitlines())) < 80
     assert output.endswith("GPU=")

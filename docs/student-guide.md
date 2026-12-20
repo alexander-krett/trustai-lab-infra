@@ -1,4 +1,4 @@
-# Gerych Lab DGX Spark — Student Guide
+# Trustworthy AI Lab DGX Spark — Student Guide
 
 Welcome to the lab's **NVIDIA DGX Spark** (ARM64, 128 GB unified CPU+GPU memory, 1x Blackwell GB10 GPU).
 

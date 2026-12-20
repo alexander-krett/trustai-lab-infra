@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .PHONY: help sync-users require-users check apply test lint galaxy
 
 help:
-	@echo "Gerych Lab DGX Spark Infrastructure"
+	@echo "Trustworthy AI Lab DGX Spark Infrastructure"
 	@echo ""
 	@echo "Admin workflow:"
 	@echo "  make galaxy      Install required Ansible Galaxy collections"

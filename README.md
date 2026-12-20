@@ -1,6 +1,6 @@
-# gerych-lab-infra
+# Trustworthy AI Lab DGX Spark Infrastructure
 
-Infrastructure-as-Code for the **Gerych Lab NVIDIA DGX Spark** at WPI.
+Infrastructure-as-Code for the **Trustworthy AI Lab NVIDIA DGX Spark** at WPI.
 
 Designed so a new graduate student inheriting this machine can understand, operate, and maintain it in an afternoon.
 

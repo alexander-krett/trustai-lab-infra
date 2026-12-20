@@ -68,7 +68,7 @@ def test_read_quota_report_atomic(tmp_path: Path) -> None:
 
 def test_render_html_escapes_and_shows_warnings() -> None:
     status = {
-        "lab_name": "Gerych Lab",
+        "lab_name": "Trustworthy AI Lab",
         "updated_at": "2026-12-15 15:00:00 EST",
         "slurm_ok": True,
         "running": {
@@ -85,6 +85,7 @@ def test_render_html_escapes_and_shows_warnings() -> None:
         "unscheduled_gpu": [{"pid": "12345", "name": "python3"}],
     }
     page = sw.render_html(status)
+    assert "<h1>Trustworthy AI Lab — DGX Spark</h1>" in page
     assert "<script>alert(1)</script>" not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
     assert "CRITICAL: Disk usage at" in page
@@ -93,7 +94,7 @@ def test_render_html_escapes_and_shows_warnings() -> None:
 
 def test_render_html_unknown_on_slurm_failure_and_75pct_warning() -> None:
     status = {
-        "lab_name": "Gerych Lab",
+        "lab_name": "Trustworthy AI Lab",
         "updated_at": "2026-12-15 15:00:00 EST",
         "slurm_ok": False,
         "running": None,

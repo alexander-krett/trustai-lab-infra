@@ -1,6 +1,6 @@
 ---
 # Core lab & cluster settings
-lab_name: "Gerych Lab"
+lab_name: "Trustworthy AI Lab"
 slurm_cluster_name: "gerych-spark"
 slurm_account_name: "gerych"
 lab_student_group: "lab-students"

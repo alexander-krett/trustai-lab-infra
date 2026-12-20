@@ -23,7 +23,7 @@ def helpers(tmp_path, monkeypatch):
     ]:
         script = tmp_path / target
         script.write_text(env.get_template(f"{target}.{suffix}.j2").render(
-            lab_name="Gerych Lab",
+            lab_name=config["lab_name"],
             slurm_cluster_name="gerych-spark",
             slurm_interactive_default_time=config["slurm_interactive_default_time"],
             slurm_interactive_max_time=config["slurm_interactive_max_time"],

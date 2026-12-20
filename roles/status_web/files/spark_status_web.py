@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight read-only status dashboard for the Gerych Lab DGX Spark.
+"""Lightweight read-only status dashboard for the Trustworthy AI Lab DGX Spark.
 
 Zero external dependencies and zero sudo privileges. Caches status snapshots for
 15 seconds, HTML-escapes all dynamic values, omits job names, and reads per-user
@@ -29,7 +29,7 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-LAB_NAME = os.environ.get("LAB_NAME", "Gerych Lab")
+LAB_NAME = os.environ.get("LAB_NAME", "Trustworthy AI Lab")
 SUBNET = os.environ.get("STATUS_WEB_SUBNET", "")
 BIND_PORT = _env_int("STATUS_WEB_PORT", 8080)
 CACHE_SECONDS = _env_int("STATUS_CACHE_SECONDS", 15)

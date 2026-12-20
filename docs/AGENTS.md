@@ -1,4 +1,4 @@
-# AGENTS.md — Gerych Lab DGX Spark (WPI)
+# AGENTS.md — Trustworthy AI Lab DGX Spark (WPI)
 
 These rules apply when working on the lab Spark or preparing jobs for it.
 Local development on a separate workstation does not require Slurm.

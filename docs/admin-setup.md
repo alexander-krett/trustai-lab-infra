@@ -1,6 +1,6 @@
 # Administrator Setup & Maintenance Guide
 
-This guide is written so a new graduate student inheriting the **Gerych Lab DGX Spark** can understand and maintain the server in an afternoon.
+This guide is written so a new graduate student inheriting the **Trustworthy AI Lab DGX Spark** can understand and maintain the server in an afternoon.
 
 ## 1. Prerequisites on Your Laptop
 
