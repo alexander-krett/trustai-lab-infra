@@ -51,16 +51,7 @@ Use the lab's batch template when moving a project here. Leave out Turing accoun
 
 Do **not** install packages globally. Every student uses `uv` inside their own private `/home/<username>` directory (`0700` permissions; your code, Hugging Face tokens/caches, and datasets are private to you).
 
-Copy the starter template from this repo (`examples/pytorch/`) or run:
-
-```bash
-cd ~/my-project
-uv sync
-sinteractive
-uv run test_gpu.py
-```
-
-When running `sinteractive`, you get an exclusive GPU shell for 2 hours (pass `--time 24:00:00` for up to 24 hours). Remember to `exit` when done so the next student in the queue can start!
+Follow the [PyTorch GPU check](pytorch.md) to copy the starter project, create its environment and verify CUDA within a Slurm allocation. Run large dependency installs and builds inside an allocation too.
 
 ## 3. Submitting Batch Experiments (`sbatch`)
 
@@ -73,6 +64,7 @@ sbatch train.sbatch
 The example `examples/pytorch/train.sbatch` requests 15 minutes explicitly. The 12-hour default applies when you omit `--time` from both the script and command line.
 
 ### Lab Scheduling Conventions (Be a Good Neighbor)
+
 Interactive priority (`sinteractive`) determines who goes next, **without interrupting running jobs**:
 
 | Job type | Suggested policy |

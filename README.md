@@ -31,3 +31,16 @@ make test         # Run local unit tests & Ansible syntax checks
 Git ignores downloaded collections in `.ansible/` and the generated user roster in `inventory/group_vars/all/users.yml`. Run `make sync-users` before `make check` or `make apply` on a fresh checkout. See [the example roster](examples/users.example.yml) for the format.
 
 See [docs/admin-setup.md](docs/admin-setup.md) for initial setup and [docs/student-guide.md](docs/student-guide.md) for student onboarding.
+
+## Documentation site
+
+Start with the [documentation home](docs/index.md) for student guides, examples, troubleshooting and administrator runbooks.
+
+From the repository root, preview the site locally or build it with strict link validation:
+
+```bash
+uv run --locked --only-group docs mkdocs serve
+uv run --locked --only-group docs mkdocs build
+```
+
+The preview opens at `http://127.0.0.1:8000/gerych-lab-infra/`. To publish, select **GitHub Actions** as the source in the repository's **Settings → Pages**, then run the **Documentation** workflow from `main`. The workflow also validates documentation pull requests and deploys updates from `main` to [GitHub Pages](https://alexander-krett.github.io/gerych-lab-infra/).

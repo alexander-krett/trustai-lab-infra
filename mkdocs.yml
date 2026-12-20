@@ -1,0 +1,62 @@
+site_name: Gerych Lab Spark Docs
+site_description: Guides for using and maintaining the Gerych Lab DGX Spark at WPI.
+site_url: https://alexander-krett.github.io/gerych-lab-infra/
+repo_url: https://github.com/alexander-krett/gerych-lab-infra
+repo_name: alexander-krett/gerych-lab-infra
+edit_uri: edit/main/docs/
+strict: true
+
+theme:
+  name: material
+  font: false
+  palette:
+    - media: "(prefers-color-scheme)"
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.tabs
+    - navigation.top
+    - content.action.edit
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+exclude_docs: |
+  /AGENTS.md
+
+validation:
+  links:
+    anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting Started: student-guide.md
+  - Examples: pytorch.md
+  - Help: troubleshooting.md
+  - Administration:
+      - Setup: admin-setup.md
+      - Maintenance: maintenance.md
+      - Recovery: recovery.md
+      - Handoff: handoff.md

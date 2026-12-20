@@ -17,7 +17,7 @@ Use a private Google Sheet. Limit editing to trusted lab admins. If a Google For
 
 | Name | WPI Email | SSH Public Key | Admin (Default False) | Disable Account (Default False) |
 |---|---|---|---|---|
-| Alex Krett | akrett@wpi.edu | ssh-ed25519 AAAA... akrett@wpi.edu | TRUE | FALSE |
+| Example Admin | example-admin@wpi.edu | ssh-ed25519 AAAA... example-admin@wpi.edu | TRUE | FALSE |
 | Jane Doe | jdoe@wpi.edu | ssh-ed25519 AAAA... jdoe@wpi.edu | FALSE | FALSE |
 | John Smith | jsmith@wpi.edu | ssh-ed25519 AAAA... jsmith@wpi.edu | FALSE | TRUE |
 
@@ -59,10 +59,13 @@ make apply
 ```
 
 ### Root Filesystem Quotas (First-Run Reboot)
+
 If `/home` shares `/` on `ext4` without `usrquota` already mounted, Ansible safely adds `usrquota` to `/etc/fstab` **without forcing `quotacheck` on a live root filesystem**. Reboot the DGX Spark once, then re-run `make apply` so `300 GB` hard (`270 GB` soft) quotas are activated and applied cleanly.
 
 ### Running Live Acceptance Tests
+
 After deploying (and rebooting once if quotas were newly enabled):
+
 1. **Idempotency:** Run `make apply` a second time and verify `changed=0` (or minimal/no unexpected changes).
 2. **GPU & Cgroup Check:** Verify `slurmd -C` and `slurmd -G` (`Name=gpu ... Count=1`), run the `examples/pytorch/train.sbatch` smoke test, and verify GPU memory allocations are reflected cleanly under unified-memory pressure (`sacct -j <id> --format=MaxRSS,AllocTRES`).
 3. **Exclusive Queue:** Have two users submit `sbatch --wrap="sleep 60"`; verify `squeue` shows only one running and the second `PD (Resources)`.

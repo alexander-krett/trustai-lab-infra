@@ -1,9 +1,10 @@
 # Routine Maintenance Guide
 
 ## 1. Onboarding & Offboarding Students
+
 1. Update the lab Google Sheet (`Name`, `WPI Email`, `SSH Public Key`, `Admin (Default False)`, `Disable Account (Default False)`).
-   - Blank or unchecked boxes enable student access. Verify the applicant and SSH key before syncing. Check **Disable Account** for pending applicants and **Admin** only for trusted maintainers. Disabling overrides admin access.
-   - Check **Disable Account** when a student graduates or leaves (revokes SSH and `sudo`, cancels jobs/sessions, removes Slurm association, **preserves `/home/<user>`**).
+    - Blank or unchecked boxes enable student access. Verify the applicant and SSH key before syncing. Check **Disable Account** for pending applicants and **Admin** only for trusted maintainers. Disabling overrides admin access.
+    - Check **Disable Account** when a student graduates or leaves (revokes SSH and `sudo`, cancels jobs/sessions, removes Slurm association, **preserves `/home/<user>`**).
 2. From your laptop:
    ```bash
    make sync-users   # Inspect diff carefully

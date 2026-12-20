@@ -3,7 +3,9 @@
 Keep at least **two independent administrators** (e.g., Dr. Gerych and the lead grad student) with local `sudo` + SSH keys on the DGX Spark so one graduation or lost laptop never locks out the lab.
 
 ## 1. Recovering from a Broken SSH or Firewall Config
+
 If a change to `/etc/ssh/sshd_config.d/` or `ufw` locks out remote SSH:
+
 1. Plug a monitor and USB keyboard directly into the DGX Spark (or use physical console access).
 2. Log in locally with an admin account.
 3. Inspect SSH syntax and logs:

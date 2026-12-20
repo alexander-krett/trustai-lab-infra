@@ -9,3 +9,4 @@ __pycache__/
 inventory/group_vars/all/vault.yml
 /.ansible/
 /inventory/group_vars/all/users.yml
+/site/

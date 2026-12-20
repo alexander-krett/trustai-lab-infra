@@ -13,6 +13,9 @@ dev = [
     "jinja2>=3.1.6",
     "pytest>=8.3.0",
 ]
+docs = [
+    "mkdocs-material>=9.6,<10",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
