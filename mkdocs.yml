@@ -2,7 +2,7 @@ site_name: Trustworthy AI Lab Spark Docs
 site_description: Guides for using and maintaining the Trustworthy AI Lab DGX Spark at WPI.
 site_url: https://alexander-krett.github.io/gerych-lab-infra/
 repo_url: https://github.com/alexander-krett/gerych-lab-infra
-repo_name: alexander-krett/gerych-lab-infra
+repo_name: Trustworthy AI Lab on GitHub
 edit_uri: edit/main/docs/
 strict: true
 
