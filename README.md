@@ -43,4 +43,4 @@ uv run --locked --only-group docs mkdocs serve
 uv run --locked --only-group docs mkdocs build
 ```
 
-The preview opens at `http://127.0.0.1:8000/gerych-lab-infra/`. To publish, select **GitHub Actions** as the source in the repository's **Settings → Pages**, then run the **Documentation** workflow from `main`. The workflow also validates documentation pull requests and deploys updates from `main` to [GitHub Pages](https://alexander-krett.github.io/gerych-lab-infra/).
+The preview opens at `http://127.0.0.1:8000/trustai-lab-infra/`. To publish, select **GitHub Actions** as the source in the repository's **Settings → Pages**, then run the **Documentation** workflow from `main`. The workflow also validates documentation pull requests and deploys updates from `main` to [GitHub Pages](https://alexander-krett.github.io/trustai-lab-infra/).

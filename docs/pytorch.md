@@ -1,6 +1,6 @@
 # Run a PyTorch GPU check
 
-The [PyTorch starter files](https://github.com/alexander-krett/gerych-lab-infra/tree/main/examples/pytorch) include an ARM64 Linux Python environment, a CUDA smoke test and a Slurm batch script. The smoke test multiplies two matrices on the GPU to check that PyTorch can run CUDA code.
+The [PyTorch starter files](https://github.com/alexander-krett/trustai-lab-infra/tree/main/examples/pytorch) include an ARM64 Linux Python environment, a CUDA smoke test and a Slurm batch script. The smoke test multiplies two matrices on the GPU to check that PyTorch can run CUDA code.
 
 ## Copy the example
 
@@ -8,8 +8,8 @@ After [connecting over SSH](student-guide.md#1-getting-access), clone the repo i
 
 ```bash
 cd ~
-git clone https://github.com/alexander-krett/gerych-lab-infra.git
-cp -R gerych-lab-infra/examples/pytorch ~/pytorch-smoke-test
+git clone https://github.com/alexander-krett/trustai-lab-infra.git
+cp -R trustai-lab-infra/examples/pytorch ~/pytorch-smoke-test
 cd ~/pytorch-smoke-test
 idle_gpus
 squeue --me
